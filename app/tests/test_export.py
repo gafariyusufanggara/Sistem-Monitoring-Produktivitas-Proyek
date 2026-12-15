@@ -151,61 +151,155 @@ def test_export_workbook_matches_plan(client: FlaskClient, app: Flask) -> None:
     assert resp.headers["Content-Disposition"].endswith(".xlsx")
 
     wb = load_workbook(io.BytesIO(resp.data))
-    assert wb.sheetnames == ["Rencana Kerja", "DASAR", "Kalender Kerja"]
-    assert wb["DASAR"].sheet_state == "hidden"
+    assert wb.sheetnames == [
+        "Rencana Kerja",
+        "Dashboard Progress",
+        "Dashboard Tim",
+        "Bobot Dasar",
+        "Kalender Kerja",
+    ]
+    assert wb["Bobot Dasar"].sheet_state == "hidden"
     ws = wb["Rencana Kerja"]
     assert ws["A1"].value is None
     assert ws["A2"].value == "LAPORAN RENCANA KERJA"
+    assert "A2:L2" in {str(rng) for rng in ws.merged_cells.ranges}
+    assert ws["A2"].alignment.horizontal == "center"
     assert all(ws.cell(row=3, column=c).value is None for c in range(1, ws.max_column + 1))
     assert ws["A4"].value == "URAIAN PEKERJAAN"
     assert ws["I4"].value == "START"  # tidak ada kolom EFFORT di laporan
-    assert ws["M5"].value == "Sen\n5"
-    assert ws["A6"].value == "Area A"
-    assert ws["A7"].value == "1. Cakupan 1"
-    assert ws["A8"].value == "Support"
-    assert ws["B8"].value == 100
-    assert ws["C8"].value == "Unit"
-    assert ws["E8"].value == "=MAX(0,B8-D8)"
-    assert ws["E8"].number_format == "#,##0"
-    assert ws["F8"].value == "=IFERROR(ROUNDUP(E8/H8,0),0)"
-    assert ws["H8"].value == 6
-    assert ws["B8"].number_format == "#,##0"
-    assert ws["D8"].number_format == "0"
-    assert ws["I8"].number_format == "DD/MM/YYYY"
-    assert ws["J8"].value == "=IF(F8=0,I8,_xlfn.WORKDAY.INTL(I8-1,F8,11))"
-    assert ws["J8"].number_format == "DD/MM/YYYY"
-    assert wb["DASAR"]["B8"].value == 136
-    assert ws["K8"].value == "=IFERROR(DASAR!B8/SUM(DASAR!B8:B8)*100,0)"
-    assert ws["L8"].value == "=IFERROR(K8*(1-F8/ROUNDUP(B8/H8,0)),0)"
-    assert ws["K8"].number_format == '0.00"%"'
+    assert ws["M5"].value == "W1"
+    assert ws["M6"].value.date() == date(2026, 1, 5)
+    assert ws["M6"].number_format == "ddd d"
+    assert ws["A7"].value == "Area A"
+    assert "A7:L7" in {str(rng) for rng in ws.merged_cells.ranges}
+    assert ws["A8"].value == "1. Cakupan 1"
+    assert ws["A9"].value == "Support"
+    assert ws["B9"].value == 100
+    assert ws["C9"].value == "Unit"
+    assert ws["E9"].value == "=MAX(0,B9-D9)"
+    assert ws["E9"].number_format == "#,##0"
+    assert ws["F9"].value == "=IFERROR(ROUNDUP(E9/H9,0),0)"
+    assert ws["H9"].value == 6
+    assert ws["B9"].number_format == "#,##0"
+    assert ws["D9"].number_format == "0"
+    assert ws["I9"].number_format == "DD/MM/YYYY"
+    assert ws["J9"].value == "=IF(F9=0,I9,_xlfn.WORKDAY.INTL(I9-1,F9,11))"
+    assert ws["J9"].number_format == "DD/MM/YYYY"
+    assert wb["Bobot Dasar"]["A7"].value == "Area A"
+    assert wb["Bobot Dasar"]["A8"].value == "1. Cakupan 1"
+    assert wb["Bobot Dasar"]["A9"].value == "Support"
+    assert wb["Bobot Dasar"]["B9"].value == 136
+    assert ws["K9"].value == (
+        "=IFERROR('Bobot Dasar'!B9/SUM('Bobot Dasar'!B9:B9)*100,0)"
+    )
+    assert ws["L9"].value == "=IFERROR(K9*(D9+SUM(M9:AE9))/B9,0)"
+    assert ws["K9"].number_format == '0.00"%"'
     assert ws["A4"].border.right.color.rgb[-6:] == "FFFFFF"
-    assert ws["M5"].border.right.color.rgb[-6:] != "FFFFFF"
+    assert ws["L6"].border.bottom.color.rgb[-6:] == "FFFFFF"
+    assert ws["M6"].border.right.color.rgb[-6:] != "FFFFFF"
+    # Sel di dalam merge bulan/minggu juga ber-border agar garis header utuh.
+    assert ws["N4"].border.top.color.rgb[-6:] == "D1D5DB"
+    assert ws["N5"].border.top.color.rgb[-6:] == "D1D5DB"
 
-    # Nilai grid berasal dari bucket harian tersimpan, termasuk hari terakhir parsial.
-    assert ws["M8"].value == 6
-    assert ws["M8"].number_format == "#,##0"
-    assert ws["S8"].value is None  # Minggu
-    assert ws.cell(row=8, column=ws.max_column).value == 4
+    # Grid harian dikosongkan untuk input aktual manual; formatnya siap ketik.
+    assert ws["M9"].value is None
+    assert ws["M9"].number_format == "General"
+    assert ws["S9"].value is None  # Minggu
+    assert ws.cell(row=9, column=ws.max_column).value is None
     assert ws.column_dimensions["M"].width >= 8
     rules = [rule for area in ws.conditional_formatting for rule in area.rules]
-    assert len(rules) == 2
-    assert rules[0].formula[0] == (
-        "AND(DASAR!M$5>=$I8,DASAR!M$5<=$J8,DASAR!$C8=1,WEEKDAY(DASAR!M$5,2)<>7)"
+    assert len(rules) == 4
+    assert rules[0].formula[0] == 'AND(M9<>"",M9<$H9)'
+    assert rules[1].formula[0] == 'AND(M9<>"",M9>$H9)'
+    assert rules[2].formula[0] == (
+        "AND(M$6>=$I9,M$6<=$J9,WEEKDAY(M$6,2)<>7)"
     )
-    assert rules[1].formula[0] == (
-        "AND(DASAR!M$5>=$I8,DASAR!M$5<=$J8,DASAR!$C8=1,WEEKDAY(DASAR!M$5,2)=7)"
+    assert rules[3].formula[0] == (
+        "AND(M$6>=$I9,M$6<=$J9,WEEKDAY(M$6,2)=7)"
     )
-    assert str(next(iter(ws.conditional_formatting)).sqref).startswith("M8:")
-    assert wb["DASAR"]["M5"].value.date().isoformat() == "2026-01-05"
-    assert ws.freeze_panes == "M6"
-    assert ws.print_title_rows == "$4:$5"
+    assert str(next(iter(ws.conditional_formatting)).sqref).startswith("M9:")
+    assert ws.freeze_panes == "M7"
+    assert ws.print_title_rows == "$4:$6"
 
     total = ws.max_row
-    assert total == 9
+    assert total == 10
     assert ws.cell(row=total, column=1).value == "TOTAL"
-    assert ws.cell(row=total, column=11).value == "=SUM(K8:K8)"
-    assert ws.cell(row=total, column=12).value == "=SUM(L8:L8)"
+    assert ws.cell(row=total, column=11).value == "=SUM(K9:K9)"
+    assert ws.cell(row=total, column=12).value == "=SUM(L9:L9)"
     assert ws.cell(row=total, column=13).value is None
+
+    # Dashboard Progress: filter periode, KPI, rincian per area, rekap, chart.
+    prog = wb["Dashboard Progress"]
+    assert prog["A2"].value == "DASHBOARD PROGRESS"
+    assert "A2:F2" in {str(rng) for rng in prog.merged_cells.ranges}
+    assert prog["B4"].value == "Harian"
+    assert prog["D4"].value == 1
+    assert "Harian" in str(prog.data_validations.dataValidation[0].formula1)
+    assert prog.column_dimensions["N"].hidden is True
+    assert prog.column_dimensions["O"].hidden is True
+    assert prog["A6"].value == "TOTAL ITEM"
+    assert prog["A7"].value == 1
+    assert prog["B7"].value == "=SUM('Rencana Kerja'!B9:B9)"
+    assert prog["C7"].value == "=SUM('Dashboard Progress'!$Q$9:$Q$9)"
+    assert prog["D7"].value == "=IFERROR(C7/B7*100,0)"
+    assert prog["E7"].value == "=SUM('Dashboard Progress'!$R$9:$R$9)"
+    assert prog["A9"].value == "RENCANA PERIODE"
+    assert prog["A10"].value == "=SUM('Dashboard Progress'!$O$9:$O$9)"
+    assert prog["B10"].value == "=SUM('Dashboard Progress'!$P$9:$P$9)"
+    assert prog["C10"].value == "=B10-A10"
+    assert prog["A13"].value == "AREA"
+    assert prog["A14"].value == "Area A"
+    assert prog["C14"].value == "=SUM('Dashboard Progress'!$O$9:$O$9)"
+    assert prog["E14"].value == "=D14-C14"
+    assert prog["A15"].value == "TOTAL"
+    assert prog["A17"].value == "REKAP MINGGUAN"
+    assert prog["A19"].value == "Jan 26 W1"
+    assert prog["C19"].value == (
+        "=SUM(OFFSET('Rencana Kerja'!$M$9:$M$9,0,0,1,3))"
+    )
+    assert prog["E19"].value == "=SUM($B$19:B19)"
+    assert prog["A27"].value == "Januari 2026"
+    assert prog["B27"].value == 100  # rencana per bulan = total rencana grid
+    assert len(prog._charts) == 3
+
+    # Dashboard Tim: tanpa kolom EFFORT, rencana vs aktual periode terpilih.
+    tim = wb["Dashboard Tim"]
+    assert tim["A2"].value == "DASHBOARD TIM"
+    assert tim["A6"].value == "TOTAL TIM"
+    assert tim["A7"].value == 1
+    assert [tim.cell(row=13, column=c).value for c in range(1, 8)] == [
+        "TIM",
+        "ITEM",
+        "RENCANA",
+        "AKTUAL",
+        "DEVIASI",
+        "PROGRES (%)",
+        "HARI < TARGET",
+    ]
+    assert tim["A14"].value == "Tim Support 01"
+    assert tim["C14"].value == (
+        "=SUMIF('Rencana Kerja'!$G$9:$G$9,\"*\"&$A14&\"*\","
+        "'Dashboard Tim'!$O$9:$O$9)"
+    )
+    assert tim["G14"].value == (
+        "=SUMIF('Rencana Kerja'!$G$9:$G$9,\"*\"&$A14&\"*\","
+        "'Dashboard Tim'!$AA$9:$AA$9)"
+    )
+    assert tim["A15"].value == "TOTAL"
+    assert len(tim._charts) == 2
+
+    # Kolom bantu tersembunyi di dashboard membaca grid laporan.
+    assert prog["O9"].value.startswith(
+        "=IFERROR('Rencana Kerja'!H9*MAX(0,_xlfn.NETWORKDAYS.INTL("
+    )
+    assert prog["Q9"].value == "=SUM('Rencana Kerja'!$M9:$AE9)"
+    assert "$N$1" in prog["P9"].value
+
+    # Bobot Dasar tetap sheet bantu sederhana: hanya uraian + effort.
+    basis = wb["Bobot Dasar"]
+    assert basis["A9"].value == "Support"
+    assert basis["B9"].value == 136
+    assert basis["C9"].value is None
 
     cal = wb["Kalender Kerja"]
     assert cal["A2"].value == "KALENDER KERJA — Proyek Uji"
@@ -219,12 +313,12 @@ def test_export_workbook_matches_plan(client: FlaskClient, app: Flask) -> None:
 
     filtered = client.get(f"/reports/excel?area={area_id}")
     assert filtered.status_code == 200
-    assert load_workbook(io.BytesIO(filtered.data))["Rencana Kerja"].max_row == 9
+    assert load_workbook(io.BytesIO(filtered.data))["Rencana Kerja"].max_row == 10
     empty = client.get("/reports/excel?area=999")
     assert empty.status_code == 200
     empty_ws = load_workbook(io.BytesIO(empty.data))["Rencana Kerja"]
-    assert empty_ws.max_row == 6
-    assert empty_ws.cell(row=6, column=1).value == "TOTAL"
+    assert empty_ws.max_row == 7
+    assert empty_ws.cell(row=7, column=1).value == "TOTAL"
 
 
 def test_export_numbers_scopes_inside_each_area(client: FlaskClient, app: Flask) -> None:
@@ -234,7 +328,7 @@ def test_export_numbers_scopes_inside_each_area(client: FlaskClient, app: Flask)
     assert resp.status_code == 200
     ws = load_workbook(io.BytesIO(resp.data))["Rencana Kerja"]
     # Area tanpa nomor; Cakupan dinomori ulang dari 1 di tiap Area; item tanpa nomor.
-    assert [ws.cell(row=row, column=1).value for row in range(6, ws.max_row + 1)] == [
+    assert [ws.cell(row=row, column=1).value for row in range(7, ws.max_row + 1)] == [
         "Area A",
         "1. Cakupan 1",
         "Support",
@@ -247,7 +341,7 @@ def test_export_numbers_scopes_inside_each_area(client: FlaskClient, app: Flask)
     ]
 
 
-def test_export_daily_quantities_and_holiday_reference(
+def test_export_holiday_reference_and_blank_grid(
     client: FlaskClient, app: Flask
 ) -> None:
     _seed(client, app)
@@ -260,15 +354,15 @@ def test_export_daily_quantities_and_holiday_reference(
 
     wb = load_workbook(io.BytesIO(client.get("/reports/excel").data))
     ws = wb["Rencana Kerja"]
-    assert [ws.cell(8, col).value for col in range(13, 16)] == [6, None, 1.5]
-    assert ws["O8"].number_format == "#,##0.###"
-    assert ws["J8"].value == (
-        "=IF(F8=0,I8,_xlfn.WORKDAY.INTL(I8-1,F8,11,'Kalender Kerja'!$E$5:$E$5))"
+    assert [ws.cell(9, col).value for col in range(13, 16)] == [None, None, None]
+    assert ws["O9"].number_format == "General"
+    assert ws["J9"].value == (
+        "=IF(F9=0,I9,_xlfn.WORKDAY.INTL(I9-1,F9,11,'Kalender Kerja'!$E$5:$E$5))"
     )
     assert wb["Kalender Kerja"]["E5"].value.date() == date(2026, 1, 6)
 
 
-def test_export_daily_quantity_sums_multiple_teams(client: FlaskClient, app: Flask) -> None:
+def test_export_capacity_sums_multiple_teams(client: FlaskClient, app: Flask) -> None:
     _seed(client, app)
     with Session(app.extensions["smp_engine"]) as s:
         item = s.scalars(select(ScopeWorkItem)).one()
@@ -282,9 +376,9 @@ def test_export_daily_quantity_sums_multiple_teams(client: FlaskClient, app: Fla
         s.commit()
 
     ws = load_workbook(io.BytesIO(client.get("/reports/excel").data))["Rencana Kerja"]
-    assert ws["H8"].value == 12
-    assert ws["M8"].value == 12
-    assert ws["N8"].value == 3.001
+    assert ws["H9"].value == 12
+    assert ws["M9"].value is None
+    assert ws["N9"].value is None
 
 
 def test_export_capacity_uses_active_teams(client: FlaskClient, app: Flask) -> None:
@@ -300,9 +394,9 @@ def test_export_capacity_uses_active_teams(client: FlaskClient, app: Flask) -> N
         s.commit()
 
     ws = load_workbook(io.BytesIO(client.get("/reports/excel").data))["Rencana Kerja"]
-    assert ws["H8"].value == 6
-    assert ws["M8"].value == 6
-    assert "Tim nonaktif" not in ws["G8"].value
+    assert ws["H9"].value == 6
+    assert ws["M9"].value is None
+    assert "Tim nonaktif" not in ws["G9"].value
 
 
 def test_export_user_text_stays_text(client: FlaskClient, app: Flask) -> None:
@@ -318,11 +412,11 @@ def test_export_user_text_stays_text(client: FlaskClient, app: Flask) -> None:
 
     wb = load_workbook(io.BytesIO(client.get("/reports/excel").data))
     for cell, value in (
-        (wb["Rencana Kerja"]["A6"], "=1+1"),
-        (wb["Rencana Kerja"]["A8"], "=2+2"),
-        (wb["Rencana Kerja"]["C8"], "=5+5"),
-        (wb["Rencana Kerja"]["G8"], "=3+3"),
-        (wb["DASAR"]["A8"], "=2+2"),
+        (wb["Rencana Kerja"]["A7"], "=1+1"),
+        (wb["Rencana Kerja"]["A9"], "=2+2"),
+        (wb["Rencana Kerja"]["C9"], "=5+5"),
+        (wb["Rencana Kerja"]["G9"], "=3+3"),
+        (wb["Bobot Dasar"]["A9"], "=2+2"),
         (wb["Kalender Kerja"]["D6"], "=4+4"),
     ):
         assert cell.value == value
@@ -339,7 +433,7 @@ def test_export_no_scheduled_days(client: FlaskClient, app: Flask) -> None:
     resp = client.get("/reports/excel")
     assert resp.status_code == 200
     ws = load_workbook(io.BytesIO(resp.data))["Rencana Kerja"]
-    assert ws["A8"].value == "Support"
+    assert ws["A9"].value == "Support"
     assert ws.max_column == 12
     assert len(ws.conditional_formatting) == 0
 
