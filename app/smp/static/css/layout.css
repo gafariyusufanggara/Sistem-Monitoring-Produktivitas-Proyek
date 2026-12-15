@@ -415,7 +415,7 @@ table.grid.report-table th,table.grid.report-table td{white-space:normal;vertica
 .assignment-detail-data>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.75rem;padding:0.625rem 0;border-bottom:1px solid var(--outline-variant);overflow-wrap:anywhere}
 .assignment-detail-data dt{color:var(--on-surface-variant)}
 .assignment-detail-data dd{margin:0;font-weight:600}
-.diagram-modal-body>.assignment-flow{display:flex;flex:1 1 auto;min-height:0}
+.diagram-modal-body .assignment-flow{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .diagram-modal-body .assignment-flow-scroll{flex:1 1 auto;max-height:none}
 @container (max-width:38rem){
   .assignment-flow-scroll{max-height:none;scroll-padding-inline-start:0}
@@ -456,7 +456,7 @@ table.grid.report-table th,table.grid.report-table td{white-space:normal;vertica
 #diagramModalBody{display:flex;flex-direction:column}
 #diagramModalBody .tl-chart-box{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:0;border:0;background:transparent;overflow:hidden}
 #diagramModalBody .assignment-flow{flex:1 1 auto;min-height:0}
-#diagramModalBody .assignment-flow-scroll{flex:1 1 auto;max-height:none}
+#diagramModalBody .assignment-flow-scroll{flex:1 1 auto;min-height:0;max-height:none}
 #diagramModalBody .ap-chart-box{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:0}
 @media(max-width:767px){.tl-header{flex-direction:column}.tl-controls{width:100%;justify-content:space-between}.tl-control{flex:1 1 14rem}.tl-control .input{width:100%;min-width:0}.tl-views{justify-content:space-between}.tl-views .gran-group{flex:1}.tl-views .gran-btn{flex:1}}
 @media(max-width:420px){.tl-controls{align-items:stretch;flex-direction:column}.tl-control{flex:0 0 auto}.tl-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
