@@ -65,3 +65,13 @@
 @keyframes smp-spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.btn.is-loading::after{animation:none;border-inline-end-color:currentColor}}
 body[aria-busy="true"]{cursor:progress}
+/* Halaman Sistem: kartu bertumpuk rapi, notice beraksi, dan panduan langkah restore. */
+.system-card{display:grid;gap:0.875rem;align-content:start}
+.system-kpis{grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.system-paths{display:grid;gap:0.75rem;min-width:0}
+@media(max-width:640px){.system-kpis{grid-template-columns:1fr}}
+/* Tabel backup menjadi kartu di layar sempit; batas tinggi gulir tidak berlaku. */
+@media(max-width:900px){.system-table-wrap{max-height:none}}
+.notice-actions{display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.625rem}
+.system-steps{margin:0;padding-left:1.25rem;display:grid;gap:0.375rem;font-size:0.8125rem;color:var(--on-surface-variant)}
+.system-steps strong{color:var(--on-surface)}

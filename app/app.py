@@ -98,6 +98,7 @@ def _run() -> int:
 
     from smp import create_app
     from smp.config import load_settings
+    from smp.services.instance import InstanceLockError
 
     settings = load_settings()
     url = f"http://{settings.host}:{settings.port}/"
@@ -113,7 +114,15 @@ def _run() -> int:
         settings = replace(settings, port=new_port)
         url = f"http://{settings.host}:{settings.port}/"
 
-    app = create_app(settings)
+    try:
+        app = create_app(settings)
+    except InstanceLockError as exc:
+        # Jendela lain sudah memakai folder data ini (mungkin di port lain).
+        running = f"http://{settings.host}:{exc.port}/" if exc.port else url
+        print(f"SMP sudah berjalan: {running}")
+        print("Gunakan jendela yang sudah terbuka.")
+        webbrowser.open(running)
+        return 0
 
     from waitress import serve
 

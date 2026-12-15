@@ -9,8 +9,10 @@
     { "method": "GET", "path": "/login", "expect": 200 },
     { "method": "POST", "path": "/login", "body": {}, "expect": 400 },
     { "method": "GET", "path": "/setup", "expect": 404 },
-    { "method": "GET", "path": "/catalog", "expect": 200 },
-    { "method": "GET", "path": "/calendar", "expect": 200 },
-    { "method": "GET", "path": "/planning", "expect": 200 }
+    { "method": "GET", "path": "/does-not-exist", "expect": 404 },
+    { "method": "GET", "path": "/catalog", "expect": 302 },
+    { "method": "GET", "path": "/calendar", "expect": 302 },
+    { "method": "GET", "path": "/planning", "expect": 302 },
+    { "method": "GET", "path": "/sistem", "expect": 302 }
   ]
 }

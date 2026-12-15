@@ -22,11 +22,14 @@ from smp.controllers.calendar import bp as calendar_bp
 from smp.controllers.catalog import bp as catalog_bp
 from smp.controllers.cli import register_cli
 from smp.controllers.planning import bp as planning_bp
+from smp.controllers.system import bp as system_bp
 from smp.controllers.web import bp as web_bp
 from smp.database import make_engine
 from smp.logging_setup import configure_logging
 from smp.models import ProjectSettings
 from smp.services.auth import install_auth, password_required
+from smp.services.backup import apply_pending_restore
+from smp.services.instance import acquire as acquire_instance_lock
 from smp.services.migrations import run_migrations
 
 
@@ -34,7 +37,13 @@ def create_app(settings: Settings | None = None) -> Flask:
     settings = settings or load_settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     log = configure_logging(settings.logs_dir)
+    # Satu folder data hanya boleh dipakai satu proses: restore menghapus berkas
+    # WAL, jadi proses kedua bisa merusak basis data proses pertama yang hidup.
+    acquire_instance_lock(settings)
     log.info("aplikasi mulai, data=%s", settings.data_dir)
+    # Restore tertunda diterapkan sebelum migrasi dan sebelum engine dibuat:
+    # pada titik ini tidak ada koneksi yang terbuka ke berkas basis data.
+    apply_pending_restore(settings, log)
     run_migrations(settings, log)
 
     app = Flask(
@@ -55,6 +64,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.register_blueprint(catalog_bp)
     app.register_blueprint(calendar_bp)
     app.register_blueprint(planning_bp)
+    app.register_blueprint(system_bp)
     install_auth(app)
     register_cli(app)
 

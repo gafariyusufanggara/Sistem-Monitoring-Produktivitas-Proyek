@@ -60,7 +60,7 @@ Fase 1 hanya mencakup perencanaan + laporan rencana. Input progres harian aktual
 - **Kalkulasi otomatis**: kapasitas tim, durasi sisa, estimasi tanggal selesai, estafet antar-cakupan (*cascade*), distribusi rencana harian (*daily bucketing*), bobot effort tim-hari × 8 MH.
 - **Laporan**: matriks harian/mingguan (Senin–Minggu)/bulanan, transparansi bobot (satuan & %), Kurva-S baseline, diagram alur tim (flowchart + gantt), deteksi *idle time*, histogram personil.
 - **Ekspor**: CSV/Excel (matriks) dan SVG (diagram).
-- **Salin Backup** — tombol di Dashboard menyalin basis data ke folder backup di dalam folder data (keputusan 11).
+- **Backup & Restore** — halaman **Sistem → Backup & Restore**: backup manual menyalin basis data ke folder `backups` di folder data; restore dari berkas backup ditandai sebagai *pending* dan diterapkan saat aplikasi dibuka kembali, dengan backup `pre-restore` otomatis (keputusan 11).
 
 ### Out-of-scope (Fase 2)
 
@@ -105,8 +105,9 @@ Satu *Application Shell*: **Fixed Left Sidebar** (`slate-900`) + **Sticky Top Ba
 | Perencanaan | Area & Pekerjaan | CRUD Area berdasarkan nama (kode dibuat sistem); CRUD Cakupan berdasarkan nama + urutan naik/turun (kode dibuat sistem); CRUD Item Pekerjaan per cakupan |
 | Perencanaan | Tim & Item Pekerjaan | Master Tim ringkas; Katalog Jenis Item |
 | Perencanaan | Kalender Kerja | Kalender interaktif (Senin–Sabtu kerja; Minggu libur; Sabtu dapat diliburkan per tanggal); Hari Libur Nasional |
+| Sistem | Backup & Restore | Backup manual basis data; pulihkan dari berkas backup saat aplikasi dibuka kembali; info lokasi data dan log |
 
-Fase 1 tidak memiliki grup **Data Master** maupun **Laporan**. Tim, Jenis Item, dan Kalender Kerja berada langsung di bawah **Perencanaan** karena ketiganya mengatur parameter yang membentuk baseline; Rencana Produktivitas berada di **Ringkasan**. RBAC tidak tampil sebagai menu Fase 1; pengguna dan hak akses ditempatkan pada modul Administrasi saat Fase 2 memerlukan peran lapangan.
+Fase 1 tidak memiliki grup **Data Master** maupun **Laporan**. Tim, Jenis Item, dan Kalender Kerja berada langsung di bawah **Perencanaan** karena ketiganya mengatur parameter yang membentuk baseline; Rencana Produktivitas berada di **Ringkasan**. Grup **Sistem** berisi Backup & Restore dan diletakkan di bawah sidebar karena bukan alur kerja harian. RBAC tidak tampil sebagai menu Fase 1; pengguna dan hak akses ditempatkan pada modul Administrasi saat Fase 2 memerlukan peran lapangan.
 
 Karakter visual (dari `DESIGN.md`): *Clean Enterprise Industrial SaaS*; `Inter` untuk UI; keluarga `Consolas` dengan `tabular-nums` untuk semua angka rekayasa; kartu dengan garis outline halus dan bayangan ringan, radius sesuai token `docs/DESIGN.md` (implementasi: `prototype/css/tokens.css`).
 
@@ -287,7 +288,7 @@ project_calendar_exceptions: id, calendar_date, day_type (INACTIVE_SATURDAY | NA
 | AC11 | Setiap permukaan async punya state empty / loading / error; zero console error (QUALITY_GATE G5) |
 | AC12 | Halaman tanpa session dialihkan ke `/login`; belum ada pengguna → halaman setup membuat akun Admin pertama (`flask seed-admin` untuk dev/CLI); password disimpan sebagai hash, tidak pernah polos |
 | AC13 | Aplikasi lokal Windows: dobel-klik `SMP.exe` membuka browser di `127.0.0.1`; data dan kunci session tersimpan di folder data **di luar bundle** dan tetap ada setelah aplikasi diperbarui |
-| AC14 | Tombol **Salin Backup** di Dashboard menghasilkan berkas salinan basis data di folder data; basis data dapat dipulihkan dengan menyalin kembali berkas itu |
+| AC14 | Halaman **Sistem → Backup & Restore** membuat berkas `manual-<tanggal-jam>.db` di folder `backups`; restore dari berkas itu ditandai *pending*, diterapkan saat aplikasi start berikutnya dengan backup `pre-restore` otomatis, dan berkas rusak atau berskema lebih baru ditolak tanpa mengubah data |
 
 ## 13. Di luar lingkup (Fase 2) & keputusan
 
@@ -305,7 +306,7 @@ project_calendar_exceptions: id, calendar_date, day_type (INACTIVE_SATURDAY | NA
 8. **Prototipe** — `prototype/` selesai dan dibekukan: acuan tampilan dan interaksi, bukan kode produksi. Perbedaan di bawah **tidak** dibalik ke prototipe; dilekatkan saat implementasi.
 9. **Man-Hours internal** — tidak ditampilkan di UI mana pun (prototipe sudah benar). Bobot = pangsa tim-hari; konstanta `standardManHours` di seed prototipe **bukan** acuan.
 10. **Deployment** — Fase 1 = **aplikasi lokal Windows untuk 1 pengguna**: PyInstaller `onedir` + `waitress` di `127.0.0.1`, browser terbuka otomatis, data & konfigurasi di luar bundle. Login tetap dipakai di mode lokal (tidak ada mode tanpa login) agar perilaku auth identik dengan web. Deploy web + peran pengguna = Fase 2, kode sama, hanya konfigurasi yang berbeda.
-11. **Salin Backup** — tombol di Dashboard menyalin basis data ke folder `backups` di folder data; pemulihan = salin kembali berkasnya.
+11. **Backup & Restore** — backup manual dan restore berada di halaman **Sistem → Backup & Restore**, bukan tombol di Dashboard. Backup menyalin basis data ke `backups/manual-<tanggal-jam>.db` memakai SQLite backup API sehingga konsisten walau aplikasi sedang berjalan. Restore baru diterapkan saat aplikasi start berikutnya (sebelum migrasi dan sebelum server menyala) agar tidak ada koneksi terbuka ke berkas yang diganti; backup `pre-restore-*` dibuat otomatis. Menyalin folder `data/` saat aplikasi tertutup tetap sah sebagai jalur cadangan manual.
 
 **Delta prototipe → development (wajib dilekatkan saat implementasi):**
 

@@ -37,7 +37,7 @@
 | Setelah login berhasil | direct | Masuk ke ringkasan | `/` (Dashboard) |
 | Sidebar grup **Ringkasan** | direct | Membaca laporan rencana | `/`, `/progress`, `/work-plan`, `/area-plan`, `/productivity` |
 | Sidebar grup **Perencanaan** | direct | Menyusun/mengubah parameter baseline | `/planning`, `/catalog`, `/calendar` |
-| Tombol **Salin Backup** (Dashboard) | direct | Mencadangkan basis data | `/` (tetap di Dashboard) |
+| Sidebar grup **Sistem** | direct | Mencadangkan basis data dan memulihkan dari berkas backup | `/sistem` |
 | Tombol ekspor (Rencana Progress / Produktivitas) | direct | Mengunduh matriks/diagram | halaman terkait |
 
 ## 4. Notation legend
@@ -122,7 +122,7 @@ Penyusunan baseline end-to-end dalam satu sesi kerja. Alur rinci per tugas ada d
 | Tambah/ubah Item (manual override tanggal mulai: centang lalu isi Tgl. Mulai; PRD AC4) | `work_item_types`, `teams` (aktif) | `scope_work_items(qty_target, installed_to_date, daily_plan_per_team, planned_start_date, is_start_date_overridden)`; `work_item_team_assignments` | `qty_target > 0`; `0 ≤ terpasang ≤ qty_target`; `daily_plan_per_team > 0`; `Sisa Qty > 0` → ≥ 1 tim aktif |
 | Pratinjau Item (live) | hasil mesin via endpoint pratinjau (TRD FR11) | — (read-only) | angka pratinjau = hasil mesin setelah simpan |
 | Dashboard (baca) | `scope_work_items` (hasil), `project_settings` | — (kecuali **Salin Backup**, **Kunci/Buka Kunci**) | total bobot `100,00%`; MH tidak ditampilkan |
-| Salin Backup | berkas basis data di folder data | berkas salinan `backups/app-<tanggal-jam>.db` | tanpa mengubah data (PRD AC14) |
+| Buat Backup | berkas basis data di folder data | berkas salinan `backups/manual-<tanggal-jam>.db` | tanpa mengubah data (PRD AC14) |
 | Rencana Progress / Produktivitas (baca) | `daily_plan_buckets`, kolom hasil `scope_work_items` | — (kecuali ekspor) | filter tidak mengubah data tersimpan |
 | Ekspor | tabel hasil (baseline sama dengan tampilan) | berkas CSV/Excel/SVG | isi berkas = tampilan |
 
@@ -150,7 +150,9 @@ flowchart TD
   PR --> M1["Tim & Item Pekerjaan /catalog"]
   PR --> M2["Kalender Kerja /calendar"]
   PR --> M3["Area & Pekerjaan /planning"]
-  DB -->|"Salin Backup"| BAK["Berkas backup dibuat"]
+  DB --> SYS["Sistem /sistem"]
+  SYS -->|"Buat Backup"| BAK["Berkas backup dibuat"]
+  SYS -->|"Pulihkan"| RST["Restore menunggu restart"]
   P1 -->|"Unduh"| EXP["CSV / Excel / SVG"]
   P4 -->|"Unduh"| EXP
 ```
@@ -188,7 +190,7 @@ Tidak ada pertanyaan terbuka. Keputusan yang memengaruhi alur sudah dijawab pemi
 
 - Setup Awal = **akun + nama proyek** (email, kata sandi, nama proyek); Tanggal Mulai Proyek diambil dari Tgl. Mulai item urutan ke-1. Nama proyek tidak diubah di Fase 1 *(usulan agen; belum disetujui pemilik produk)*.
 - Sisa hari terakhir item multi-tim dibagi **merata**, sisa pembagian ke tim urutan lebih awal (TRD FR8) — memengaruhi tampilan bucket di Rencana Kerja.
-- Salin Backup ada di Dashboard (PRD AC14, TRD FR21).
+- Backup & Restore ada di grup **Sistem** (PRD AC14, TRD FR21–FR22), bukan tombol di Dashboard. Restore diterapkan saat aplikasi start berikutnya, setelah backup `pre-restore` dibuat dan diverifikasi.
 - Session 12 jam; kata sandi minimal 8 karakter (TRD §4).
 
 ## 13. Links

@@ -17,6 +17,7 @@ rencana bisa diunduh sebagai laporan Excel. Berjalan di komputer sendiri
 | Area & Pekerjaan | CRUD area fasilitas, cakupan, dan item pekerjaan |
 | Tim & Item Pekerjaan | Katalog tim, kapasitas harian, jenis pekerjaan, satuan |
 | Kalender Kerja | Hari kerja per bulan, Sabtu/Minggu libur, dan hari libur nasional |
+| Sistem: Backup & Restore | Backup basis data manual, restore saat aplikasi dibuka kembali, info lokasi data dan log |
 
 Perubahan data langsung memicu hitung ulang bobot dan bucket jadwal harian.
 Ekspor Excel memakai angka rencana yang tersimpan, jadi sama dengan yang tampil

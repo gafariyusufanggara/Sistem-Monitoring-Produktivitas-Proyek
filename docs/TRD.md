@@ -55,7 +55,8 @@ TRD ini memiliki **bagaimana sistem dibangun**. TRD **tidak** memuat: tipe kolom
 | FR18 | Migrasi skema berjalan otomatis saat aplikasi mulai; basis data disalin ke folder backup sebelum migrasi | PRD §3 (pembaruan) | Must | aplikasi lama + basis data hasil versi baru -> data utuh |
 | FR19 | Umpan balik UI: toast untuk aksi CRUD dan lock; state kosong / memuat / galat untuk setiap permukaan async; galat validasi server tampil di form | PRD §11, AC11 | Must | AC11 |
 | FR20 | Konfigurasi lewat environment (`SMP_DATA_DIR`, `SMP_HOST`, `SMP_PORT`, `DATABASE_URL`) dengan default mode lokal | PRD §13 no. 10 | Must | kode sama berjalan di dev dan di exe tanpa perubahan |
-| FR21 | Salin Backup: tombol di Dashboard menyalin berkas basis data ke folder `backups` di folder data dengan nama ber-tanggal; tanpa mengubah data | PRD §3, AC14 | Must | berkas salinan dibuat dan dapat dibuka sebagai basis data |
+| FR21 | Backup manual: halaman Sistem → Backup & Restore menyalin basis data ke `backups/manual-<tanggal-jam>.db` (retensi 10) memakai SQLite backup API sehingga konsisten walau aplikasi berjalan; tanpa mengubah data | PRD §3, AC14 | Must | berkas salinan dibuat dan dapat dibuka sebagai basis data |
+| FR22 | Restore tertunda: berkas backup divalidasi (integritas, tabel inti, revisi skema ≤ head), ditandai *pending*, lalu diterapkan saat aplikasi start berikutnya sebelum migrasi dan sebelum engine dibuat; backup `pre-restore-*` (retensi 3) dibuat dan diverifikasi lebih dulu. Kegagalan mempertahankan data lama dan tidak menggagalkan start | PRD §3, AC14, §13 no. 11 | Must | restore valid mengganti data hanya setelah restart; berkas rusak, skema lebih baru, atau berkas yang bukan buatan aplikasi ditolak tanpa mengubah data |
 
 ## 4. Non-functional requirements
 
@@ -69,6 +70,7 @@ Seluruh target di bawah ini disetujui pemilik produk pada 2026-12-03. Label **Us
 | Capacity | Batas data yang diuji: 20 area, 200 cakupan, 2.000 item, 100 tim, 100.000 bucket | diuji pada batas ini | Usulan TRD (pembanding: data seed 50 item, 2.116 bucket) |
 | Reliability | Kehilangan data saat aplikasi diperbarui | 0 (AC13) | PRD AC13 |
 | Reliability | Konsistensi data dan hasil hitung | 1 transaksi per mutasi | STACK.md |
+| Reliability | Proses kedua pada folder data yang sama | ditolak dengan pesan jelas (kunci eksklusif di berkas temp) | Usulan TRD |
 | Startup | Dobel-klik sampai browser terbuka | < 5 s | Usulan TRD |
 | Security | Cookie session | `HttpOnly`, `SameSite=Lax` | Usulan TRD |
 | Security | Token CSRF pada permintaan yang mengubah data | 100% | STACK.md |
@@ -211,6 +213,7 @@ Stack, versi, dan alasan pemilihan ada di [STACK.md](STACK.md).
 - **Environments:** dev (`python app.py` atau `flask --app smp run`), aplikasi lokal (hasil PyInstaller, komputer pengguna). Aplikasi web = Fase 2.
 - **Layout:** folder aplikasi berisi kode dan folder data `data/` (default; bisa dipindah lewat `SMP_DATA_DIR`). Isi folder data: basis data bernama sesuai slug nama proyek, `database.json`, berkas kunci, berkas backup, log. Aturan dan risiko build ada di [STACK.md](STACK.md) bagian "Mode lokal Windows".
 - **Migration strategy:** Alembic. `app.py` menjalankan migrasi ke versi terbaru sebelum server mulai; sebelum itu basis data disalin ke `backups/app-<tanggal-jam>.db` (3 berkas terakhir disimpan). *(usulan agen)*
+- **Restore pengguna:** ditandai dari halaman Sistem, diterapkan saat start berikutnya sebelum migrasi; salinan `backups/pre-restore-<tanggal-jam>.db` dibuat lebih dulu. Satu folder data dikunci untuk satu proses (`smp/services/instance.py`) supaya proses kedua tidak menghapus WAL milik server yang sedang berjalan.
 - **Rollout:** ganti folder aplikasi; folder data tidak disentuh.
 - **Rollback:** jalankan folder aplikasi lama. Bila skema tidak cocok, pulihkan basis data dari berkas backup. Perubahan skema merusak memakai pola perluas-dulu-baru-kontraksi (BACKEND_SCHEMA §11).
 - **Smoke checks setelah build:** (1) `SMP.exe` membuka browser (AC13); (2) `/setup` tampil pada folder data kosong; (3) setelah setup, Dashboard tampil dengan bobot total 100,00%; (4) memulai ulang aplikasi: login tetap diperlukan dan data masih ada; (5) ganti folder aplikasi dengan versi baru: data masih ada.
@@ -240,7 +243,7 @@ Stack, versi, dan alasan pemilihan ada di [STACK.md](STACK.md).
 Tidak ada pertanyaan terbuka. Jawaban pemilik produk (2026-12-03):
 
 - Q1: seluruh target NFR §4, angka kapasitas, browser target, dan asumsi "tidak ada regulasi khusus" - disetujui.
-- Q2: tombol backup di UI - ya, menjadi fitur Salin Backup (FR21; PRD AC14).
+- Q2: tombol backup di UI - ya, menjadi halaman Sistem → Backup & Restore (FR21-FR22; PRD AC14).
 - Q3: session berlaku 12 jam setelah login; kata sandi minimal 8 karakter - disetujui.
 - Q4: sisa hari terakhir dibagi merata ke semua tim, sisa pembagian ke tim urutan lebih awal - diputuskan (FR8).
 - Q5: kuantitas berskala 10^-3 - diputuskan.

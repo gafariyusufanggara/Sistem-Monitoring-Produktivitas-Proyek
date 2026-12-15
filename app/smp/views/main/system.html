@@ -1,0 +1,191 @@
+{% extends "main/shell.html" %}
+{% block title %}Backup &amp; Restore{% endblock %}
+{% block content %}
+<section class="view" aria-labelledby="system-title">
+  <header class="planning-header">
+    <div class="planning-heading">
+      <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-database"/></svg></span>
+      <h1 id="system-title">Backup &amp; Restore</h1>
+      <p>Cadangkan basis data proyek dan pulihkan dari berkas backup. Restore baru berlaku setelah aplikasi ditutup dan dibuka kembali.</p>
+    </div>
+    {% if sqlite_available %}
+    <div class="planning-header-actions">
+      <form method="post" action="{{ url_for('system.backup_now') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary" type="submit">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-database"/></svg>Buat Backup
+        </button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+
+  {% if pending %}
+  <div class="notice notice-warning planning-alert" role="status">
+    <p><strong>Restore menunggu restart.</strong> Berkas <span class="mono-num">{{ pending.source }}</span> ditandai {{ pending.created_label }} dan akan diterapkan saat aplikasi dibuka kembali.</p>
+    <div class="notice-actions">
+      <form method="post" action="{{ url_for('system.cancel_restore') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-secondary btn-sm" type="submit">Batalkan Restore</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if last %}
+  <p class="notice {{ 'notice-success' if last.ok else 'notice-warning' }} planning-alert" role="status">
+    <strong>Restore terakhir {{ last.created_label }}.</strong> {{ last.message }}
+  </p>
+  {% endif %}
+
+  <div class="kpi-grid system-kpis" aria-label="Ringkasan basis data">
+    <article class="kpi">
+      <span class="kpi-label">Ukuran basis data</span>
+      <div class="kpi-body">
+        <div class="kpi-value">{{ info.size }}</div>
+        <div class="kpi-sub">Terakhir diubah {{ info.modified }}</div>
+      </div>
+    </article>
+    <article class="kpi">
+      <span class="kpi-label">Berkas backup</span>
+      <div class="kpi-body">
+        <div class="kpi-value">{{ backups|length }} <span class="kpi-unit">berkas</span></div>
+        <div class="kpi-sub">{% if backups %}Terbaru {{ backups[0].created_label }}{% else %}Belum ada backup{% endif %}</div>
+      </div>
+    </article>
+    <article class="kpi">
+      <span class="kpi-label">Status restore</span>
+      <div class="kpi-body">
+        <div class="kpi-value is-date">{{ 'Menunggu' if pending else 'Siap' }}</div>
+        <div class="kpi-sub">{% if pending %}Data berubah saat aplikasi dibuka kembali{% else %}Basis data aktif dipakai aplikasi{% endif %}</div>
+      </div>
+    </article>
+  </div>
+
+  <section class="card system-card" aria-labelledby="backup-list-title">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="backup-list-title" class="card-title">Berkas backup</h2>
+        <p class="card-sub">Sepuluh backup manual terbaru disimpan otomatis di dalam folder data.</p>
+      </div>
+      <span class="card-meta">{{ backups|length }} berkas</span>
+    </div>
+    {% if backups %}
+    <div class="table-wrap system-table-wrap" tabindex="0" role="region" aria-label="Daftar berkas backup">
+      <table class="grid stacked">
+        <caption class="sr-only">Berkas backup di folder data beserta jenis, ukuran, dan waktu pembuatannya</caption>
+        <thead>
+          <tr>
+            <th scope="col">Berkas</th>
+            <th scope="col">Jenis</th>
+            <th scope="col" class="num">Ukuran</th>
+            <th scope="col">Dibuat</th>
+            <th scope="col"><span class="sr-only">Aksi</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in backups %}
+          <tr>
+            <td data-label="Berkas"><span class="mono-num">{{ item.name }}</span></td>
+            <td data-label="Jenis"><span class="badge {{ 'badge-primary' if item.kind == 'manual' else 'badge-outline' }}">{{ item.kind_label }}</span></td>
+            <td class="num" data-label="Ukuran">{{ item.size_label }}</td>
+            <td data-label="Dibuat">{{ item.created_label }}</td>
+            <td>
+              {% if item.restorable and sqlite_available %}
+              <button class="btn btn-sm btn-secondary" type="button" data-restore-name="{{ item.name }}"{% if pending %} disabled aria-describedby="restorePendingNote"{% endif %}>Pulihkan</button>
+              {% else %}
+              <span class="hint">Tidak tersedia</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pending %}<p id="restorePendingNote" class="hint">Batalkan restore yang menunggu untuk memilih berkas lain.</p>{% endif %}
+    {% else %}
+    <div class="planning-empty">
+      <strong>Belum ada backup</strong>
+      <span>Buat backup pertama sebelum mengubah data penting. Berkasnya muncul di daftar ini.</span>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card system-card" aria-labelledby="system-location-title">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="system-location-title" class="card-title">Lokasi data</h2>
+        <p class="card-sub">Semua data proyek berada di luar bundel aplikasi, jadi tetap ada setelah aplikasi diperbarui.</p>
+      </div>
+    </div>
+    <div class="system-paths">
+      <div class="field">
+        <label for="systemDatabase">Berkas basis data</label>
+        <input id="systemDatabase" class="input" value="{{ info.database }}" readonly>
+      </div>
+      <div class="field">
+        <label for="systemDataDir">Folder data</label>
+        <input id="systemDataDir" class="input" value="{{ info.data_dir }}" readonly>
+      </div>
+      <div class="field">
+        <label for="systemBackupDir">Folder backup</label>
+        <input id="systemBackupDir" class="input" value="{{ info.backup_dir }}" readonly>
+      </div>
+      <div class="field">
+        <label for="systemLogsDir">Folder log</label>
+        <input id="systemLogsDir" class="input" value="{{ info.logs_dir }}" readonly>
+      </div>
+    </div>
+    <div class="planning-header-actions">
+      <form method="post" action="{{ url_for('system.open_folder') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-secondary" type="submit">Buka Folder Data</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="card system-card" aria-labelledby="restore-steps-title">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="restore-steps-title" class="card-title">Cara kerja restore</h2>
+        <p class="card-sub">Restore tidak pernah berjalan di tengah sesi kerja, sehingga berkas tidak diganti saat masih dipakai.</p>
+      </div>
+    </div>
+    <ol class="system-steps">
+      <li>Pilih berkas backup, lalu ketik <strong>{{ confirm_word }}</strong> untuk mengonfirmasi.</li>
+      <li>Basis data aktif otomatis dicadangkan sebagai <span class="mono-num">pre-restore…db</span>.</li>
+      <li>Tutup jendela aplikasi lalu buka lagi. Pemulihan berjalan sebelum server menyala.</li>
+      <li>Bila berkas bermasalah, aplikasi tetap memakai data lama dan menampilkan pesan kegagalan di halaman ini.</li>
+    </ol>
+  </section>
+</section>
+
+{% if sqlite_available %}
+<dialog id="restoreDialog" class="modal-backdrop setup-modal" aria-labelledby="restoreTitle" aria-describedby="restoreBody">
+  <div class="modal-card">
+    <div class="modal-head light">
+      <h3 id="restoreTitle">Pulihkan basis data</h3>
+    </div>
+    <form id="restoreForm" method="post" action="{{ url_for('system.restore') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="name" id="restoreName">
+      <div class="modal-body">
+        <p id="restoreBody">Basis data aktif akan diganti dengan <strong class="mono-num" id="restoreFile">belum dipilih</strong> saat aplikasi dibuka kembali. Data lama dicadangkan otomatis sebelum penggantian.</p>
+        <div class="field">
+          <label for="restoreConfirm">Ketik {{ confirm_word }} untuk melanjutkan</label>
+          <input id="restoreConfirm" name="confirm" class="input" autocomplete="off" required>
+          <p class="field-help">Restore tidak berjalan sekarang. Setelah ditandai, tutup jendela aplikasi dan buka lagi.</p>
+        </div>
+      </div>
+    </form>
+    <div class="modal-foot">
+      <form method="dialog"><button class="btn btn-secondary" autofocus>Batal</button></form>
+      <button class="btn btn-primary" type="submit" form="restoreForm">Tandai untuk Restore</button>
+    </div>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/system.js') }}" defer></script>
+{% endblock %}
