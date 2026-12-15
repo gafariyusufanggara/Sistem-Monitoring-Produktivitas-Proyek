@@ -68,7 +68,7 @@
                   {% endif %}
                   <button type="button" class="ap-scope-node" data-scope-id="{{ scope.id }}" aria-haspopup="dialog">
                     <span class="ap-node-order"><span class="sr-only">Urutan </span>{{ "%02d"|format(scope.sequence) }}</span>
-                    <span class="ap-node-text"><strong>{{ scope.name }}</strong><span>{{ scope.item_count }} item · {{ scope.team_count }} tim</span></span>
+                    <span class="ap-node-text"><strong>{{ scope.name }}</strong><span>{{ scope.item_count }} item · {{ scope.team_count }} tim</span><span class="assignment-date">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</span></span>
                   </button>
                 </li>
                 {% endfor %}

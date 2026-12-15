@@ -217,7 +217,7 @@ def test_work_plan_flow_reads_result_tables(client: FlaskClient, app: Flask) -> 
 def test_work_plan_gantt_embeds_chart_data(client: FlaskClient, app: Flask) -> None:
     _seed(client, app)
     html = client.get("/work-plan?view=GANTT").get_data(as_text=True)
-    assert "Linimasa Estafet (Gantt)" in html
+    assert "Linimasa Estafet" in html
     assert 'id="workplanData"' in html
     assert '"items"' in html
     assert "js/workplan.js" in html

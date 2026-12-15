@@ -176,7 +176,7 @@ function initWorkPlan() {
   const zoomGroup = document.createElement('div');
   zoomGroup.className = 'gran-group';
   zoomGroup.setAttribute('role', 'group');
-  zoomGroup.setAttribute('aria-label', 'Skala waktu Gantt');
+  zoomGroup.setAttribute('aria-label', 'Skala waktu Linimasa Estafet');
   const zoomLabels = { DAY: 'Harian', WEEK: 'Mingguan', MONTH: 'Bulanan' };
   const zoomButtons = {};
   Object.keys(ZOOM).forEach((key) => {
@@ -382,7 +382,7 @@ function initWorkPlan() {
       width,
       height: AXIS_H,
       role: 'img',
-      'aria-label': 'Sumbu waktu Gantt',
+      'aria-label': 'Sumbu waktu Linimasa Estafet',
     });
     axisSvg.append(
       el('rect', { x: 0, y: 0, width, height: AXIS_H, fill: 'var(--surface-container)' }),

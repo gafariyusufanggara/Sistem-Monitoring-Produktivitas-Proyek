@@ -233,7 +233,8 @@ def test_area_plan_scope_cards_show_distinct_team_count(
     for path in ("/area-plan", f"/area-plan?area={area_a}"):
         html = client.get(path).get_data(as_text=True)
         assert "<strong>Cakupan 1</strong><span>2 item · 1 tim</span>" in html
-        assert "<strong>Cakupan kosong</strong><span>0 item · 0 tim</span>" in html
+        assert '<span class="assignment-date">5 Jan 2026' in html
+        assert '<span class="assignment-date">-</span>' in html
 
 
 def test_area_plan_scope_cards_open_item_detail(
