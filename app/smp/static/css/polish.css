@@ -1,0 +1,67 @@
+/* Hallmark | shape: SMP polish layer | critique: quiet depth, tinted module marks, no decorative stripes */
+/* Lapisan akhir: menimpa komponen dasar tanpa mengubah token inti. */
+
+.icon{display:inline-block;width:1.125rem;height:1.125rem;flex:none;vertical-align:-0.15em}
+.btn .icon{width:1rem;height:1rem}
+.badge .icon{width:0.875rem;height:0.875rem}
+.icon-sprite{position:absolute;width:0;height:0;overflow:hidden}
+
+/* Judul halaman: satu ukuran, satu tanda aksen per modul. */
+:is(.planning-heading,.progress-heading,.report-heading,.tl-heading,.ap-heading){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:0.875rem;align-items:start}
+:is(.planning-heading,.progress-heading,.report-heading,.tl-heading,.ap-heading) h1{font-size:clamp(1.375rem,1.1rem + 0.9vw,1.625rem);font-weight:800;letter-spacing:-0.025em;line-height:1.25}
+:is(.planning-heading,.progress-heading,.report-heading,.tl-heading,.ap-heading) p{margin-top:0.375rem;color:var(--on-surface-variant);max-width:70ch}
+.page-icon{grid-row:1/3;width:2.5rem;height:2.5rem;display:grid;place-items:center;border-radius:var(--r-md);background:var(--primary-subtle);border:1px solid var(--border-primary);color:var(--primary)}
+.page-icon .icon{width:1.25rem;height:1.25rem}
+.page-icon.is-success{background:var(--secondary-subtle);border-color:var(--border-success);color:var(--secondary)}
+.page-icon.is-warning{background:var(--warning-subtle);border-color:var(--border-warning);color:var(--text-warning-dark)}
+@media(max-width:480px){.page-icon{width:2.25rem;height:2.25rem}}
+
+/* Ringkasan angka: satu pita dengan garis rambut, bukan empat kartu kembar. */
+:is(.progress-summary,.report-metrics,.tl-summary,.ap-summary,.cat-stats){gap:1px;background:var(--outline-variant);border:1px solid var(--outline-variant);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow-card)}
+:is(.progress-summary,.report-metrics,.tl-summary,.ap-summary,.cat-stats) > *{background:var(--surface-container);border:0;border-radius:0;box-shadow:none}
+:is(.kpi-value,.progress-stat-value,.report-metric strong,.tl-stat-value,.ap-stat-value){font-size:clamp(1.25rem,1.1rem + 0.6vw,1.5rem);letter-spacing:-0.01em}
+
+.card{box-shadow:var(--shadow-card)}
+.card-title{font-weight:750;letter-spacing:-0.01em}
+.card-sub{max-width:72ch}
+.badge{font-weight:600;letter-spacing:0}
+
+.btn{transition:background-color 150ms ease-out,color 150ms ease-out,border-color 150ms ease-out,box-shadow 150ms ease-out,transform 150ms ease-out}
+.btn-primary,.btn-success,.btn-dark{box-shadow:var(--shadow-btn)}
+.btn-primary:hover:not(:disabled),.btn-success:hover:not(:disabled){box-shadow:var(--shadow-btn-hover);transform:translateY(-1px)}
+@media(prefers-reduced-motion:reduce){.btn-primary:hover:not(:disabled),.btn-success:hover:not(:disabled){transform:none}}
+
+:is(.area-tab[aria-pressed="true"],.rtab[aria-selected="true"],.gran-btn[aria-current="page"],.gran-btn[aria-pressed="true"]){box-shadow:var(--shadow-sm)}
+/* Tautan tab/filter juga tombol: teks harus duduk di tengah, bukan menempel atas. */
+:is(.area-tab,.rtab,.gran-btn){display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;text-align:center}
+.rtab .icon{width:1rem;height:1rem}
+
+.planning-empty{justify-items:center;gap:0.375rem;padding:1.75rem 1.25rem;background:var(--surface);border-style:solid;text-align:center}
+.planning-empty strong{font-size:0.9375rem}
+
+.sidebar-group + .sidebar-group{margin-top:0.875rem;padding-top:0.875rem;border-top:1px solid var(--on-dark-faint)}
+
+/* Area & Pekerjaan: judul section duduk di dalam kartunya, bukan mengambang. */
+.area-workspace-top{background:var(--surface-container)}
+.area-workspace-top .area-label{font-size:0.8125rem;font-weight:700;color:var(--on-surface)}
+.area-tab:not([aria-pressed="true"]){background:var(--surface)}
+.area-tab:not([aria-pressed="true"]):hover{background:var(--outline-variant);border-color:var(--outline)}
+.planning-scopes{padding:0;gap:0;background:var(--surface-container);border:1px solid var(--outline-variant);border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
+.planning-scopes>.scope-list-head{padding:1rem 1.25rem 0.25rem}
+.planning-scopes>.planning-guidance{padding:0 1.25rem 1rem;border-bottom:1px solid var(--outline-variant)}
+.planning-scopes>.scopes-list{gap:1rem;padding:1rem 1.25rem 1.25rem}
+.planning-scopes .scope-card{background:transparent;border:0;border-radius:0;box-shadow:none}
+.planning-scopes .scope-card + .scope-card{border-top:1px solid var(--outline-variant)}
+.planning-scopes .scope-card:last-child tbody tr:last-child td{border-bottom:0}
+.planning-scopes>.planning-empty{margin:1rem 1.25rem 1.25rem}
+@media(max-width:640px){
+  .planning-scopes>.scope-list-head,.planning-scopes>.planning-guidance,.planning-scopes>.scopes-list{padding-inline:0.875rem}
+  .planning-scopes>.planning-empty{margin-inline:0.875rem}
+}
+
+/* Proses CRUD: tombol yang dikirim berubah jadi spinner dan tidak bisa diklik ganda. */
+.btn.is-loading{opacity:0.85;pointer-events:none}
+.btn.is-loading::after{content:"";flex:none;width:0.875rem;height:0.875rem;border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:smp-spin 700ms linear infinite}
+@keyframes smp-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.btn.is-loading::after{animation:none;border-inline-end-color:currentColor}}
+body[aria-busy="true"]{cursor:progress}

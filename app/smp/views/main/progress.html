@@ -1,0 +1,180 @@
+{% extends "main/shell.html" %}
+{% block title %}Rencana Progress{% endblock %}
+{% block content %}
+<section id="view-progress" class="view" aria-labelledby="prog-title">
+  <header class="progress-header">
+    <div class="progress-heading">
+      <span class="page-icon is-success" aria-hidden="true"><svg class="icon"><use href="#i-chart"/></svg></span>
+      <h1 id="prog-title">Rencana Progress</h1>
+      <p>Lihat bobot kumulatif terhadap target, output tiap periode, dan matriks pendukung kurva-S.</p>
+    </div>
+    <div class="progress-controls">
+      <form class="progress-control" method="get" action="{{ url_for('web.progress') }}">
+        <label class="progress-control-label" for="progressAreaSelect">Area fasilitas</label>
+        <select id="progressAreaSelect" class="input" name="area" onchange="this.form.requestSubmit()">
+          <option value="ALL"{% if view.area_id is none %} selected{% endif %}>Semua area fasilitas</option>
+          {% for area in view.areas %}
+          <option value="{{ area.id }}"{% if view.area_id == area.id %} selected{% endif %}>{{ area.name }}</option>
+          {% endfor %}
+        </select>
+        <input type="hidden" name="gran" value="{{ view.granularity }}">
+        <noscript><button class="btn btn-secondary" type="submit">Terapkan</button></noscript>
+      </form>
+      <div class="period-control">
+        <span id="periodControlLabel">Tampilkan per</span>
+        <span class="gran-group" role="group" aria-labelledby="periodControlLabel">
+          {% for value, label in [('DAILY', 'Hari'), ('WEEKLY', 'Minggu'), ('MONTHLY', 'Bulan')] %}
+          <a class="gran-btn" href="{{ url_for('web.progress', gran=value, area=(view.area_id if view.area_id else 'ALL')) }}" aria-current="{{ 'page' if view.granularity == value else 'false' }}">{{ label }}</a>
+          {% endfor %}
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <div class="progress-summary" aria-label="Ringkasan rencana progress">
+    <div class="progress-stat">
+      <span class="progress-stat-label">Bobot terpasang (S/D)</span>
+      <span class="progress-stat-value">{{ view.initial_pct|pct }} <span class="progress-stat-unit">%</span></span>
+      <span class="progress-stat-sub">Titik awal kurva-S</span>
+    </div>
+    <div class="progress-stat">
+      <span class="progress-stat-label">Total bobot rencana</span>
+      <span class="progress-stat-value">{{ view.target_pct|pct }} <span class="progress-stat-unit">%</span></span>
+      <span class="progress-stat-sub">{% if view.area_id %}Target kumulatif area (dari 100% proyek){% else %}Target kumulatif kurva-S{% endif %}</span>
+    </div>
+    <div class="progress-stat">
+      <span class="progress-stat-label">Periode rencana</span>
+      <span class="progress-stat-value">{{ view.period_count }} <span class="progress-stat-unit">{% if view.granularity == 'DAILY' %}hari{% elif view.granularity == 'MONTHLY' %}bulan{% else %}minggu{% endif %}</span></span>
+      <span class="progress-stat-sub">{% if view.periods %}Mulai {{ view.periods[0].label }}{% else %}Belum ada periode{% endif %}</span>
+    </div>
+    <div class="progress-stat">
+      <span class="progress-stat-label">Durasi terjadwal</span>
+      <span class="progress-stat-value">{{ view.active_days }} <span class="progress-stat-unit">hari kerja</span></span>
+      <span class="progress-stat-sub">{% if view.peak_label %}Puncak bobot: {{ view.peak_label }} (+{{ view.peak_added_pct|pct }}%){% else %}Belum ada periode{% endif %}</span>
+    </div>
+  </div>
+
+  <div class="progress-content">
+    <section class="card progress-chart" aria-labelledby="curveTitle">
+      <div class="progress-section-head">
+        <div>
+          <h2 id="curveTitle" class="card-title">Kurva-S rencana {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Klik titik kurva atau baris tabel untuk menyorot periode yang sama.</p>
+        </div>
+        <ul class="chart-legend" aria-label="Keterangan kurva">
+          <li><span class="chart-legend-line" aria-hidden="true"></span>Kumulatif bobot</li>
+          <li><span class="chart-legend-peak" aria-hidden="true"></span>Puncak bobot periode</li>
+          <li><span class="chart-legend-start" aria-hidden="true"></span>Terpasang S/D</li>
+        </ul>
+      </div>
+      <div class="chart-box" tabindex="0" role="region" aria-label="Kurva S rencana progres">
+        {% if view.has_data %}
+        <svg id="progressCurve" viewBox="0 0 {{ view.chart.width }} {{ view.chart.height }}" style="width:100%;height:auto" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Kurva S: bobot kumulatif dari {{ view.initial_pct|pct }} persen menuju {{ view.target_pct|pct }} persen">
+          <defs>
+            <linearGradient id="scAreaFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" style="stop-color:var(--primary);stop-opacity:0.22"/>
+              <stop offset="100%" style="stop-color:var(--primary);stop-opacity:0.02"/>
+            </linearGradient>
+          </defs>
+          {% for line in view.chart.grid %}
+          <line x1="{{ view.chart.pad_l }}" y1="{{ '%.1f'|format(line.y) }}" x2="{{ view.chart.pad_l + view.chart.plot_w }}" y2="{{ '%.1f'|format(line.y) }}" stroke="var(--outline-variant)" stroke-dasharray="3 3"/>
+          <text x="{{ view.chart.pad_l - 8 }}" y="{{ '%.1f'|format(line.y + 4) }}" text-anchor="end" font-size="10" fill="var(--on-surface-variant)" font-family="var(--font-mono)">{{ line.pct }}%</text>
+          {% endfor %}
+          {% if view.target_pct < 99.995 %}
+          <line class="sc-target" x1="{{ view.chart.pad_l }}" y1="{{ '%.1f'|format(view.chart.pad_t + view.chart.plot_h * (1 - view.target_pct / 100)) }}" x2="{{ view.chart.pad_l + view.chart.plot_w }}" y2="{{ '%.1f'|format(view.chart.pad_t + view.chart.plot_h * (1 - view.target_pct / 100)) }}" stroke="var(--on-surface-variant)" stroke-width="1" stroke-dasharray="5 4"/>
+          <text x="{{ view.chart.pad_l + view.chart.plot_w - 4 }}" y="{{ '%.1f'|format(view.chart.pad_t + view.chart.plot_h * (1 - view.target_pct / 100) - 5) }}" text-anchor="end" font-size="10" font-weight="700" fill="var(--on-surface-variant)" stroke="var(--surface-container)" stroke-width="3" paint-order="stroke" font-family="var(--font-mono)">Target {{ view.target_pct|pct }}%</text>
+          {% endif %}
+          <line x1="{{ view.chart.pad_l }}" y1="{{ '%.1f'|format(view.chart.pad_t + view.chart.plot_h) }}" x2="{{ view.chart.pad_l + view.chart.plot_w }}" y2="{{ '%.1f'|format(view.chart.pad_t + view.chart.plot_h) }}" stroke="var(--outline)" stroke-width="1"/>
+          <path d="{{ view.chart.area_path }}" fill="url(#scAreaFill)"/>
+          <line class="sc-guide" x1="0" x2="0" y1="{{ view.chart.pad_t }}" y2="{{ view.chart.pad_t + view.chart.plot_h }}" stroke="var(--primary)" stroke-width="1" stroke-dasharray="4 3" opacity="0"/>
+          <line class="sc-select-guide" x1="0" x2="0" y1="{{ view.chart.pad_t }}" y2="{{ view.chart.pad_t + view.chart.plot_h }}" stroke="var(--primary)" stroke-width="1" opacity="0"/>
+          <polyline points="{{ view.chart.polyline }}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          {% for point in view.chart.points %}
+          <circle class="sc-dot{% if point.initial %} is-start{% endif %}{% if point.is_peak %} is-peak{% endif %}" data-idx="{{ loop.index0 }}" data-key="{{ point.key or '' }}" data-base-r="{{ point.radius }}" cx="{{ '%.1f'|format(point.x) }}" cy="{{ '%.1f'|format(point.y) }}" r="{{ point.radius }}">
+            <title>{{ point.label }}: {{ point.value|pct }}% kumulatif</title>
+          </circle>
+          {# Label titik akhir digantikan label Target saat kurva berhenti di bobot area. #}
+          {% if point.show_value and not (loop.last and view.target_pct < 99.995) %}<text x="{{ '%.1f'|format(point.label_x) }}" y="{{ '%.1f'|format(point.label_y) }}" text-anchor="{{ point.anchor }}" font-size="10" font-weight="700" fill="var(--on-surface)" stroke="var(--surface-container)" stroke-width="3" paint-order="stroke" font-family="var(--font-mono)">{{ point.value|pct }}%</text>{% endif %}
+          {% if point.show_x %}<text x="{{ '%.1f'|format(point.x) }}" y="{{ view.chart.height - 12 }}" text-anchor="middle" font-size="9.5" fill="var(--on-surface-variant)">{{ point.short }}</text>{% endif %}
+          {% endfor %}
+          {% for point in view.chart.points %}
+          <rect class="sc-hover-band" data-idx="{{ loop.index0 }}" data-key="{{ point.key or '' }}" data-label="{{ point.label }}" data-cum="{{ point.value|pct }}" data-added="{{ point.added_pct|pct }}" data-days="{{ point.active_days }}" x="{{ '%.1f'|format(point.band_x0) }}" y="{{ view.chart.pad_t }}" width="{{ '%.1f'|format(point.band_x1 - point.band_x0) }}" height="{{ view.chart.plot_h }}" fill="transparent" tabindex="0" role="button" aria-label="Lihat rincian {{ point.label }}, kumulatif {{ point.value|pct }} persen"/>
+          {% endfor %}
+        </svg>
+        {% else %}
+        <p class="card-sub">Belum ada bucket rencana. Tambahkan item pekerjaan dengan tim aktif untuk membentuk kurva-S.</p>
+        {% endif %}
+      </div>
+      {% if view.has_data %}<p class="chart-scroll-hint">Geser kurva ke samping untuk melihat seluruh periode.</p>{% endif %}
+      <div id="progressTip" class="sc-tip" role="tooltip" hidden></div>
+      <p id="scStatus" class="sr-only" aria-live="polite"></p>
+    </section>
+
+    <section class="card progress-matrix" aria-labelledby="matrixTitle">
+      <div class="progress-section-head">
+        <div>
+          <h2 id="matrixTitle" class="card-title">Output dan perolehan bobot</h2>
+          <p class="card-sub">Pilih periode untuk melihat kurva. Output ditampilkan per jenis dan satuan; buka rincian untuk melihat jenis lainnya, termasuk yang bernilai nol.</p>
+        </div>
+        <span class="badge badge-outline">{{ view.area_name or 'Semua item pekerjaan' }}</span>
+      </div>
+      <div class="table-wrap progress-table-wrap" tabindex="0" role="region" aria-labelledby="matrixTitle">
+        <table id="matrixTable" class="grid">
+          <caption class="sr-only">Matriks output dan perolehan bobot per periode</caption>
+          <colgroup><col></colgroup>
+          <colgroup><col></colgroup>
+          <colgroup span="3"></colgroup>
+          <thead>
+            <tr class="matrix-group-row">
+              <th scope="col" rowspan="2">Periode</th>
+              <th scope="colgroup">Output pekerjaan</th>
+              <th scope="colgroup" colspan="3">Perolehan bobot</th>
+            </tr>
+            <tr>
+              <th scope="col">Jenis item dan satuan</th>
+              <th scope="col" class="num">+ Durasi<span class="matrix-uom">hari</span></th>
+              <th scope="col" class="num">+ Bobot<span class="matrix-uom">%</span></th>
+              <th scope="col" class="num">Kumulatif<span class="matrix-uom">%</span></th>
+            </tr>
+          </thead>
+          <tbody class="mono-num">
+            {% for period in view.periods %}
+            <tr data-key="{{ period.key }}" data-action="select-period">
+              <th scope="row" class="matrix-period"><button type="button" class="matrix-period-button" data-select-period>{{ period.label }}</button></th>
+              <td class="matrix-output" data-label="Output pekerjaan">
+                {% if view.types %}
+                {% set active_types = [] %}
+                {% for type in view.types %}{% if period.qty_by_type.get(type.id, 0) %}{% set _ = active_types.append(type) %}{% endif %}{% endfor %}
+                {% set preview_types = active_types[:2] %}
+                {% if preview_types %}
+                <ul class="matrix-output-list matrix-output-active">
+                  {% for type in preview_types %}<li><span>{{ type.name }}</span><strong>{{ period.qty_by_type.get(type.id, 0)|vol }} {{ type.uom }}</strong></li>{% endfor %}
+                </ul>
+                {% else %}<span class="card-sub">Tidak ada output pada periode ini.</span>{% endif %}
+                {% if preview_types|length < view.types|length %}
+                <details>
+                  <summary>Lihat {{ view.types|length - preview_types|length }} jenis lainnya<span class="sr-only"> untuk {{ period.label }}</span></summary>
+                  <ul class="matrix-output-list">
+                    {% for type in view.types %}{% if type not in preview_types %}<li><span>{{ type.name }}</span><strong>{{ period.qty_by_type.get(type.id, 0)|vol }} {{ type.uom }}</strong></li>{% endif %}{% endfor %}
+                  </ul>
+                </details>
+                {% endif %}
+                {% else %}<span class="card-sub">Tidak ada jenis item.</span>{% endif %}
+              </td>
+              <td class="num matrix-mh" data-label="Durasi (hari)">{{ period.active_days }}</td>
+              <td class="num matrix-change" data-label="Bobot">+{{ period.added_pct|pct }}%</td>
+              <td class="num matrix-cum" data-label="Kumulatif">{{ period.cumulative_pct|pct }}%</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="card-sub">Belum ada periode rencana untuk filter ini.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/progress.js') }}" defer></script>
+{% endblock %}

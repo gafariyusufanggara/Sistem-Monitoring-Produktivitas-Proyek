@@ -1,0 +1,9 @@
+{
+  "name": "opencode-sop-template",
+  "private": true,
+  "description": "OpenCode SOP template and project tooling",
+  "scripts": {
+    "preflight": "node .opencode/scripts/preflight.mjs",
+    "test": "node --test .opencode/scripts/graphify-ignore.test.mjs .opencode/scripts/qa-viewports.test.mjs"
+  }
+}

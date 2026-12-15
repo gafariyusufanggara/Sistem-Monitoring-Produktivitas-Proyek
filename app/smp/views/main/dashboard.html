@@ -1,0 +1,150 @@
+{% extends "main/shell.html" %}
+{% block title %}Ringkasan{% endblock %}
+{% block content %}
+<section id="view-dashboard" class="view" aria-labelledby="dash-title">
+  <header class="planning-header dash-top">
+    <div class="planning-heading">
+      <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-grid"/></svg></span>
+      <h1 id="dash-title">Ringkasan</h1>
+      <p>Pantau estimasi selesai, bobot pekerjaan, dan kebutuhan tim.</p>
+    </div>
+    <div class="planning-header-actions dash-actions">
+      <form method="post" action="{{ url_for('planning.dashboard_lock') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="locked" value="{{ 0 if view.locked else 1 }}">
+        <button class="btn btn-secondary" type="submit">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-{{ 'unlock' if view.locked else 'lock' }}"/></svg>
+          {{ 'Buka Kunci' if view.locked else 'Kunci Baseline' }}
+        </button>
+      </form>
+      <a class="btn btn-primary" href="{{ url_for('planning.page') }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg>Kelola area &amp; pekerjaan</a>
+    </div>
+  </header>
+
+  <div class="dash-metrics">
+    <section class="card dash-hero" aria-labelledby="dashHeroTitle">
+      <div class="dash-hero-head">
+        <h2 id="dashHeroTitle" class="dash-hero-title">Estimasi Selesai</h2>
+        <span class="badge {{ 'badge-success' if view.locked else 'badge-outline' }}">{{ 'Baseline Dikunci' if view.locked else 'Baseline Draft' }}</span>
+      </div>
+      <div>
+        <div class="dash-hero-value">{{ view.end|tgl if view.end else 'Belum terjadwal' }}</div>
+        <p class="dash-hero-sub">{% if view.end %}Mulai {{ view.start|tgl }}{% else %}Belum ada pekerjaan terjadwal{% endif %}</p>
+      </div>
+      <div>
+        <div class="meter" id="dashMeter" role="img" aria-label="Bobot terpasang {{ view.installed_pct|pct }} persen dari total {{ view.total_weight_pct|pct }} persen">
+          <span class="meter-fill" style="width: {{ '%.2f'|format(view.installed_pct) }}%"></span>
+        </div>
+        <div class="meter-legend">
+          <span><i class="dot dot-primary"></i>Terpasang <strong class="mono-num">{{ view.installed_pct|pct }}%</strong></span>
+          <span><i class="dot dot-rest"></i>Sisa rencana <strong class="mono-num">{{ view.remaining_pct|pct }}%</strong></span>
+        </div>
+      </div>
+    </section>
+    <div class="kpi-grid">
+      <article class="kpi">
+        <span class="kpi-label">Area &amp; cakupan</span>
+        <div class="kpi-body">
+          <div class="kpi-value">{{ view.area_count }} <span class="kpi-unit">area</span></div>
+          <div class="kpi-sub">{{ view.scope_count }} cakupan</div>
+        </div>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">Item pekerjaan</span>
+        <div class="kpi-body">
+          <div class="kpi-value">{{ view.item_count }} <span class="kpi-unit">item</span></div>
+          <div class="kpi-sub">Terdaftar di seluruh area</div>
+        </div>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">Durasi rencana</span>
+        <div class="kpi-body">
+          {% if view.start and view.end %}
+          <div class="kpi-value">{{ view.duration_days }} <span class="kpi-unit">hari kalender</span></div>
+          <div class="kpi-sub">{{ view.weeks }} minggu &middot; {{ view.months }} bulan</div>
+          <div class="kpi-sub">{{ view.workdays }} hari kerja &middot; Minggu &amp; libur tidak dihitung</div>
+          {% else %}
+          <div class="kpi-value">&mdash; <span class="kpi-unit">hari</span></div>
+          <div class="kpi-sub">Belum ada pekerjaan terjadwal</div>
+          {% endif %}
+        </div>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">Tim aktif</span>
+        <div class="kpi-body">
+          <div class="kpi-value">{{ view.active_team_count }} <span class="kpi-unit">tim</span></div>
+          <div class="kpi-sub">{{ view.active_people }} personel di tim aktif</div>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  {% if view.item_count == 0 %}
+  <section class="card" aria-labelledby="dash-empty-title">
+    <h2 id="dash-empty-title" class="card-title">Belum ada data baseline</h2>
+    <p class="card-sub">Tambahkan Area dan Pekerjaan lebih dulu untuk menyusun baseline.</p>
+    <a class="btn btn-primary" href="{{ url_for('planning.page') }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah area &amp; pekerjaan</a>
+  </section>
+  {% endif %}
+
+  <div class="dash-cols">
+    <section class="dash-areas" aria-labelledby="dashAreasTitle">
+      <h3 id="dashAreasTitle" class="card-title">Ringkasan per area</h3>
+      <p class="card-sub">Urutan cakupan dan kontribusi bobot tiap area terhadap total proyek.</p>
+      <div class="grid-areas">
+        {% for area in view.areas %}
+        <article class="card area-card">
+          <div class="dash-area-heading">
+            <h4>{{ area.name }}</h4>
+            <span class="card-meta"><span class="mono-num">{{ area.weight_pct|pct }}%</span> bobot</span>
+          </div>
+          <dl class="dash-area-stats">
+            <div><dt>Progres area</dt><dd class="mono-num">{{ area.progress_pct|pct }}%<span class="dash-area-sub">{{ area.installed_pct|pct }}% dari total proyek</span></dd></div>
+            <div><dt>Estimasi selesai</dt><dd>{{ area.end|tgl if area.end else 'Belum dijadwalkan' }}</dd></div>
+          </dl>
+          <div class="dash-scope-order">
+            <p>Urutan cakupan</p>
+            {% if area.scopes %}
+            <ol role="list">
+              {% for scope in area.scopes %}
+              <li><span class="dash-scope-step" aria-hidden="true">{{ scope.sequence }}</span><span>{{ scope.name }}</span></li>
+              {% endfor %}
+            </ol>
+            {% else %}
+            <span class="card-sub">Belum ada cakupan</span>
+            {% endif %}
+          </div>
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('planning.page', area=area.id) }}" aria-label="Kelola area: {{ area.name }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg>Kelola area</a>
+        </article>
+        {% else %}
+        <p class="card-sub">Belum ada area. Tambahkan area untuk mulai menyusun rencana.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="dashTeamsTitle">
+      <div class="dash-panel-head">
+        <h3 id="dashTeamsTitle" class="card-title">Tim &amp; kapasitas</h3>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('catalog.page') }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-users"/></svg>Buka katalog tim</a>
+      </div>
+      <p class="card-sub">Tim dapat dialihkan lintas item pekerjaan.</p>
+      <div class="team-list">
+        {% for team in view.teams %}
+        <div class="team-row">
+          <div class="team-row-copy">
+            <strong>{{ team.name }}</strong>
+            <span>Tugas utama: {{ team.primary_type_name or 'Belum diisi' }}</span>
+          </div>
+          <div class="dash-team-meta">
+            <span class="card-meta"><span class="mono-num">{{ team.headcount }}</span> orang</span>
+            {% if team.status != 'ACTIVE' %}<span class="dash-team-status">Nonaktif</span>{% endif %}
+          </div>
+        </div>
+        {% else %}
+        <p class="card-sub">Belum ada tim terdaftar.</p>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}

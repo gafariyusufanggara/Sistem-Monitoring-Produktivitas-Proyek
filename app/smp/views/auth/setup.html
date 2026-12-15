@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Setup Awal{% endblock %}
+{% block body %}
+<main id="main" class="login-wrap">
+  <section class="login-card" aria-labelledby="setup-title">
+    <div class="login-hero">
+      <div class="login-brand">
+        <span class="sidebar-logo"><img src="{{ url_for('static', filename='assets/logo.svg') }}" width="24" height="24" alt=""></span>
+        <span>SMP</span>
+      </div>
+      <div class="login-intro">
+        <h1 id="setup-title">Siapkan ruang kerja proyek</h1>
+        <p>Tentukan nama proyek dan buat akun Admin. Nama proyek menjadi nama berkas basis data di folder <span class="mono-num">data/</span>.</p>
+      </div>
+    </div>
+    <div class="login-body">
+      <header class="login-heading">
+        <h2>Setup awal</h2>
+        <p>Halaman ini hanya muncul sekali, saat aplikasi belum memiliki akun.</p>
+      </header>
+
+      {% if errors and errors|length %}
+        <div class="notice notice-warning" role="alert">Periksa kembali isian yang ditandai.</div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('web.setup_submit') }}" class="login-form" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="field">
+          <label for="project_name">Nama Proyek</label>
+          <input id="project_name" name="project_name" class="input" type="text" maxlength="120" required
+                 value="{{ values.get('project_name', '') }}"
+                 {% if errors.get('project_name') %}aria-invalid="true" aria-describedby="project_name-error"{% endif %}>
+          {% if errors.get('project_name') %}
+            <span id="project_name-error" class="field-error">{{ errors['project_name'] }}</span>
+          {% endif %}
+        </div>
+
+        <div class="field">
+          <label for="email">Surel Admin</label>
+          <input id="email" name="email" class="input" type="email" autocomplete="username" required
+                 value="{{ values.get('email', '') }}"
+                 {% if errors.get('email') %}aria-invalid="true" aria-describedby="email-error"{% endif %}>
+          {% if errors.get('email') %}
+            <span id="email-error" class="field-error">{{ errors['email'] }}</span>
+          {% endif %}
+        </div>
+
+        <div class="field">
+          <label for="password">Kata Sandi</label>
+          <input id="password" name="password" class="input" type="password" autocomplete="new-password" minlength="8" required
+                 aria-describedby="password-help{% if errors.get('password') %} password-error{% endif %}"
+                 {% if errors.get('password') %}aria-invalid="true"{% endif %}>
+          <span id="password-help" class="field-help">Minimal 8 karakter.</span>
+          {% if errors.get('password') %}
+            <span id="password-error" class="field-error">{{ errors['password'] }}</span>
+          {% endif %}
+        </div>
+
+        <button class="btn btn-primary" type="submit">Buat Akun Admin</button>
+      </form>
+
+      <aside class="login-note" aria-label="Akses Admin">
+        <strong>Akun Admin</strong>
+        <p>Akun ini memiliki akses penuh ke seluruh modul perencanaan.</p>
+      </aside>
+    </div>
+  </section>
+</main>
+{% endblock %}

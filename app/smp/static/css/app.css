@@ -1,0 +1,26 @@
+/* Hallmark | shape: SMP auth screens and app shell | critique: n/a F02 shell built on prototype tokens */
+:root {
+  color-scheme: light;
+}
+
+/* Prototype defines .nav-btn for <button>; the shell uses <a> for the active link. */
+a.nav-btn {
+  text-decoration: none;
+}
+
+/* Menu yang belum dibangun tetap terlihat tetapi tidak dapat diklik. */
+.nav-btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.cat-card .kebab-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  min-width: 11rem;
+}

@@ -1,0 +1,82 @@
+# ============================================================
+#  Single .gitignore for the OpenCode SOP.
+#
+#  It lives in the template root and is copied into every target
+#  project by copy-to-project.ps1, so a fresh project starts with
+#  the right rules without any manual step.
+#
+#  When it is copied into a project that already has a .gitignore,
+#  only the missing entries are appended. Existing rules are never
+#  removed or reordered.
+# ============================================================
+
+# --- dependencies -------------------------------------------
+node_modules/
+.opencode/node_modules/
+.opencode/package.json
+.opencode/package-lock.json
+.opencode/bun.lock
+
+# --- generated, not source ----------------------------------
+# STACK.md is written by /stack from real detection, so it changes
+# on every machine. Commit it only if your team wants one shared
+# detection; most projects should not.
+.opencode/STACK.md
+
+# --- codebase graph output ----------------------------------
+graphify-out/
+.opencode/graphify-out/
+
+# --- tool runtime artifacts (generated, never commit) --------
+# Hallmark theme.mjs salt/log/shots and playwright-cli page snapshots are
+# written by verification runs. They are per-machine, not source.
+.hallmark/
+.playwright-cli/
+
+# qa-gate status, written by .opencode/scripts/qa-gate.mjs (per-run, not source)
+.opencode/gate-status.json
+# qa-perf (G6) status, written by .opencode/scripts/qa-perf.mjs (per-run, not source)
+.opencode/perf-status.json
+# qa-api (G3b) status, written by .opencode/scripts/qa-api.mjs (per-run, not source)
+.opencode/api-status.json
+.opencode/api-status/
+
+# eval trial results, written by .opencode/scripts/eval-score.mjs --init
+# (per-machine measurements; regenerate and record after a real run)
+eval/
+
+# --- machine config / secrets (never commit) ----------------
+.env
+.env.*
+*.env
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+secret.key
+*.pem
+*.p12
+*.pfx
+*.key
+/data/
+.DS_Store
+Thumbs.db
+*.tmp
+*~
+
+# Arsip lokal lama; bukan bagian dari sumber proyek.
+/Monitoring Produktifitas Proyek V2 Old.rar
+/prototype.rar
+
+# --- local skill test scratch (keep on disk, never commit) ---
+# Ad-hoc project used to exercise a skill end to end; not source.
+_skill-test-toko/
+_skill-test-*/
+_sop-test-toko/
+SOP Test Coding/
+test-subagent/

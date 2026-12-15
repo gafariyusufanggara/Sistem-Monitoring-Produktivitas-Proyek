@@ -1,0 +1,141 @@
+{% extends "main/shell.html" %}
+{% block title %}Kalender Kerja{% endblock %}
+{% block content %}
+<section class="view" aria-labelledby="cal-title">
+  <header class="planning-header">
+    <div class="planning-heading">
+      <span class="page-icon is-success" aria-hidden="true"><svg class="icon"><use href="#i-calendar"/></svg></span>
+      <h1 id="cal-title">Kalender Kerja</h1>
+    </div>
+    {% if not locked %}
+    <button id="addHolidayBtn" class="btn btn-primary" type="button" data-open-holiday><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-calendar-plus"/></svg>Tambah Hari Libur</button>
+    {% endif %}
+  </header>
+
+  {% if locked %}
+  <p id="calendarLockNote" class="notice notice-warning" role="status">Baseline terkunci. Kalender tetap dapat ditelusuri, tetapi status hari tidak dapat diubah.</p>
+  {% endif %}
+
+  <div class="calendar-toolbar">
+    <ul class="work-calendar-legend" aria-label="Legenda status hari">
+      <li><span class="calendar-key calendar-regular" aria-hidden="true"></span>Hari kerja</li>
+      <li><span class="calendar-key calendar-sat-work" aria-hidden="true"></span>Sabtu kerja (K)</li>
+      <li><span class="calendar-key calendar-off" aria-hidden="true"></span>Minggu libur</li>
+      <li><span class="calendar-key calendar-holiday" aria-hidden="true"></span>Libur: Sabtu (L) dan nasional (N)</li>
+    </ul>
+    <form class="field" method="get" action="{{ url_for('calendar.page') }}">
+      <label class="sr-only" for="calendarYearSelect">Tahun</label>
+      <select id="calendarYearSelect" name="year" class="input" data-year-select onchange="this.form.requestSubmit()">
+        {% for option in year_options %}
+        <option value="{{ option }}"{% if option == year %} selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-secondary btn-sm" type="submit">Tampilkan</button></noscript>
+    </form>
+  </div>
+
+  <section class="calendar-holidays" aria-labelledby="calendarHolidaysTitle">
+    <h2 id="calendarHolidaysTitle">Hari libur nasional {{ year }}</h2>
+    {% if year_holidays %}
+    <ul class="calendar-holidays-list" role="list">
+      {% for holiday in year_holidays %}
+      <li><time datetime="{{ holiday.iso }}">{{ holiday.label }}</time><span>{{ holiday.description }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="calendar-holidays-empty">Belum ada yang tercatat.</p>
+    {% endif %}
+  </section>
+
+  <div id="calendarsContainer" class="calendar-year-grid">
+    {% for month in months %}
+    <section class="card calendar-month" aria-labelledby="calendarMonth-{{ month.index }}">
+      <header class="calendar-month-head">
+        <h2 id="calendarMonth-{{ month.index }}">{{ month.name }}<span class="sr-only"> {{ year }}</span></h2>
+        <p>{{ month.work_days }} hari kerja</p>
+      </header>
+      <div class="work-weekdays" aria-hidden="true">
+        {% for weekday in weekdays %}<span>{{ weekday }}</span>{% endfor %}
+      </div>
+      <div class="work-days">
+        {% for _ in range(month.lead) %}<div aria-hidden="true"></div>{% endfor %}
+        {% for day in month.days %}
+        {% if day.action and not locked %}
+        <button type="button" class="work-day calendar-{{ day.status }}" data-date="{{ day.iso }}" data-action="{{ day.action }}"{% if day.action == 'saturday' %} data-saturday-url="{{ url_for('calendar.set_saturday', day=day.iso) }}" data-off="{{ '1' if day.status == 'off' else '0' }}" data-date-text="{{ day.date_text }}"{% else %} data-holiday-url="{{ url_for('calendar.update_holiday', day=day.iso) }}" data-delete-url="{{ url_for('calendar.remove_holiday', day=day.iso) }}" data-description="{{ day.description }}" data-date-text="{{ day.date_text }}"{% endif %} aria-label="{{ day.label }}. Ubah pengaturan" title="{{ day.label }}">
+          <span aria-hidden="true">{{ day.day }}{% if day.mark %}<small> {{ day.mark }}</small>{% endif %}</span>
+        </button>
+        {% else %}
+        <div class="work-day calendar-{{ day.status }}" title="{{ day.label }}">
+          <span class="sr-only">{{ day.label }}</span>
+          <span aria-hidden="true">{{ day.day }}{% if day.mark %}<small> {{ day.mark }}</small>{% endif %}</span>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      {% if month.holidays %}
+      <div class="calendar-month-holidays">
+        <h3>Libur nasional</h3>
+        <ul role="list">
+          {% for holiday in month.holidays %}
+          <li><time datetime="{{ holiday.iso }}">{{ holiday.label }}</time><span>{{ holiday.description }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+</section>
+
+{% if not locked %}
+<dialog id="holidayModal" class="modal-backdrop setup-modal" aria-labelledby="holidayModalTitle"{% if modal == 'holiday' %} data-open{% endif %}>
+  <div class="modal-card">
+    <div class="modal-head light">
+      <h3 id="holidayModalTitle">{{ 'Edit Hari Libur' if editing_date else 'Tambah Hari Libur' }}</h3>
+      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+    </div>
+    <form id="holidayForm" class="modal-body" method="post" action="{{ url_for('calendar.update_holiday', day=editing_date) if editing_date else url_for('calendar.create_holiday') }}" data-create-url="{{ url_for('calendar.create_holiday') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="year" value="{{ year }}">
+      <div class="field">
+        <label for="holidayDate">Tanggal libur *</label>
+        <input id="holidayDate" name="date" class="input" type="date" min="{{ first_year }}-01-01" max="{{ last_year }}-12-31" required autofocus value="{{ form.get('date', '') }}"{% if errors.get('date') %} aria-invalid="true" aria-describedby="holidayDateErr"{% endif %}>
+        <p class="field-error" id="holidayDateErr"{% if not errors.get('date') %} hidden{% endif %}>{{ errors.get('date', '') }}</p>
+      </div>
+      <div class="field">
+        <label for="holidayDesc">Nama hari libur *</label>
+        <input id="holidayDesc" name="description" class="input" required placeholder="Contoh: Hari Kemerdekaan" value="{{ form.get('description', '') }}"{% if errors.get('description') %} aria-invalid="true" aria-describedby="holidayDescErr"{% endif %}>
+        <p class="field-error" id="holidayDescErr"{% if not errors.get('description') %} hidden{% endif %}>{{ errors.get('description', '') }}</p>
+      </div>
+    </form>
+    <div class="modal-foot">
+      <button id="deleteHolidayBtn" type="button" class="btn btn-danger-ghost" data-delete-url="{{ url_for('calendar.remove_holiday', day=editing_date) if editing_date else '' }}"{% if not editing_date %} hidden{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg>Hapus Hari Libur</button>
+      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
+      <button class="btn btn-primary" type="submit" form="holidayForm"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg>Simpan Hari Libur</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="calendarConfirmModal" class="modal-backdrop setup-modal" aria-labelledby="calendarConfirmTitle" aria-describedby="calendarConfirmBody">
+  <div class="modal-card">
+    <div class="modal-head light">
+      <h3 id="calendarConfirmTitle"></h3>
+    </div>
+    <div class="modal-body">
+      <p id="calendarConfirmBody"></p>
+    </div>
+    <div class="modal-foot">
+      <form method="dialog"><button class="btn btn-secondary" autofocus>Batal</button></form>
+      <form id="calendarConfirmForm" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="year" value="{{ year }}">
+        <button id="calendarConfirmBtn" class="btn btn-primary" type="submit"></button>
+      </form>
+    </div>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/calendar.js') }}" defer></script>
+{% endblock %}

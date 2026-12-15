@@ -1,0 +1,175 @@
+{% extends "main/shell.html" %}
+{% block title %}Rencana Area{% endblock %}
+{% block content %}
+<section id="view-area-plan" class="view" aria-labelledby="areaPlanTitle">
+  <header class="ap-header">
+    <div class="ap-heading">
+      <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-hierarchy"/></svg></span>
+      <h1 id="areaPlanTitle">Rencana Area &amp; Estafet Cakupan</h1>
+      <p>Telusuri urutan cakupan di setiap Area fasilitas.</p>
+    </div>
+    <div class="ap-controls">
+      <form class="ap-control" method="get" action="{{ url_for('web.area_plan') }}">
+        <label class="ap-control-label" for="areaPlanSelect">Area fasilitas</label>
+        <select id="areaPlanSelect" class="input" name="area" onchange="this.form.requestSubmit()"{% if not view.has_areas %} disabled{% endif %}>
+          <option value="ALL"{% if view.area_id is none %} selected{% endif %}>Semua area</option>
+          {% for area in view.options %}
+          <option value="{{ area.id }}"{% if view.area_id == area.id %} selected{% endif %}>{{ area.name }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button class="btn btn-secondary" type="submit">Terapkan</button></noscript>
+      </form>
+    </div>
+  </header>
+
+  {% if not view.has_areas %}
+  <div class="planning-empty">
+    <strong>Belum ada area fasilitas</strong>
+    <span>Tambahkan area, cakupan, dan item pekerjaan di Area &amp; Pekerjaan; jalur area muncul otomatis.</span>
+  </div>
+  {% else %}
+
+  <div id="areaPlanSummary" class="ap-summary" aria-label="Ringkasan rencana area">
+    {% for stat in view.stats %}
+    <div class="ap-stat">
+      <span class="ap-stat-label">{{ stat.label }}</span>
+      <span class="ap-stat-value">{{ stat.value }}{% if stat.unit %} <span class="ap-stat-unit">{{ stat.unit }}</span>{% endif %}</span>
+      <span class="ap-stat-sub">{{ stat.sub }}</span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <section class="card ap-chart-card" aria-labelledby="apChartTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="apChartTitle" class="card-title">Peta Hierarki Area &amp; Cakupan {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+        <p id="apChartSub" class="card-sub">Ikuti urutan cakupan tiap area. Tabel di bawah memuat rincian yang sama.</p>
+      </div>
+      <div class="toolbar">
+        <button id="apExpandBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Buka diagram layar penuh"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-expand"/></svg>Layar Penuh</button>
+      </div>
+    </div>
+    <div id="areaPlanBox" class="ap-chart-box">
+      <div class="ap-lane-layout">
+        <div class="ap-lane-scroll" tabindex="0" role="region" aria-label="Jalur cakupan per Area">
+          <div class="ap-lane-grid">
+            {% for area in view.areas %}
+            <section class="ap-lane" aria-labelledby="apAreaLane{{ area.id }}">
+              <div class="ap-lane-label">
+                <h3 id="apAreaLane{{ area.id }}">{{ area.name }}</h3>
+                <span>{{ area.scope_count }} cakupan</span>
+              </div>
+              {% if area.scopes %}
+              <ol class="ap-lane-track" role="list" aria-label="Urutan cakupan {{ area.name }}">
+                {% for scope in area.scopes %}
+                <li value="{{ scope.sequence }}">
+                  {% if not loop.first %}
+                  <span class="assignment-arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 9h13m-5-5 5 5-5 5"/></svg></span>
+                  {% endif %}
+                  <button type="button" class="ap-scope-node" data-scope-id="{{ scope.id }}" aria-haspopup="dialog">
+                    <span class="ap-node-order"><span class="sr-only">Urutan </span>{{ "%02d"|format(scope.sequence) }}</span>
+                    <span class="ap-node-text"><strong>{{ scope.name }}</strong><span>{{ scope.item_count }} item · {{ scope.team_count }} tim</span></span>
+                  </button>
+                </li>
+                {% endfor %}
+              </ol>
+              {% else %}
+              <p class="ap-lane-empty">Belum ada cakupan di Area ini.</p>
+              {% endif %}
+            </section>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="application/json" id="areaPlanData">{{ view.scope_data|tojson }}</script>
+  </section>
+
+  <dialog id="diagramModal" class="modal-backdrop diagram-modal-backdrop" aria-labelledby="diagramModalTitle">
+    <div class="diagram-modal">
+      <div class="diagram-modal-head">
+        <div>
+          <h3 id="diagramModalTitle">Peta Hierarki Area dan Cakupan</h3>
+          <p id="diagramModalSub" class="diagram-modal-sub">{{ view.area_name or 'Semua area fasilitas' }}</p>
+        </div>
+        <button type="button" class="btn btn-ghost" data-action="close-diagram" aria-label="Tutup tampilan layar penuh"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>Tutup</button>
+      </div>
+      <div id="diagramModalBody" class="diagram-modal-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="apScopeModal" class="modal-backdrop" aria-labelledby="apScopeModalTitle" aria-describedby="apScopeModalSub">
+    <div class="modal-card ap-scope-modal">
+      <div class="modal-head light">
+        <div>
+          <h3 id="apScopeModalTitle"></h3>
+          <p id="apScopeModalSub" class="ap-scope-sub"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-scope" aria-label="Tutup detail cakupan"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>Tutup</button>
+      </div>
+      <div id="apScopeModalBody" class="modal-body ap-scope-modal-body"></div>
+    </div>
+  </dialog>
+
+  <div class="ap-lower">
+    <section class="card ap-areas" aria-labelledby="apAreaTitle">
+      <div class="view-head card-head">
+        <div>
+          <h2 id="apAreaTitle" class="card-title">Ringkasan {% if view.area_name %}Area{% else %}Per Area{% endif %} {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Kontribusi tiap area terhadap bobot pekerjaan yang direncanakan.</p>
+        </div>
+        <span id="apAreaBadge" class="card-meta">{{ view.areas|length }} area</span>
+      </div>
+      <div id="areaPlanAreas" class="ap-area-list">
+        {% for area in view.areas %}
+        <div class="ap-area-row">
+          <div class="ap-area-top">
+            <span class="flow-swatch" style="background:{{ area.color }};border-color:{{ area.color }}"></span>
+            <strong>{{ area.name }}</strong>
+            <span class="ap-area-meta">{{ area.scope_count }} cakupan, {{ area.item_count }} item, {{ area.team_count }} tim</span>
+            <span class="ap-area-weight">{{ area.weight_pct|pct }}%</span>
+          </div>
+          <div class="ap-area-track"><span style="width:{{ area.share_pct }}%;background:{{ area.color }}"></span></div>
+          <span class="ap-area-sub">{% if area.end %}Target selesai {{ area.end|tgl }}{% else %}Belum ada pekerjaan terjadwal{% endif %}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card ap-scopes" aria-labelledby="apScopeTitle">
+      <div class="view-head card-head">
+        <div>
+          <h2 id="apScopeTitle" class="card-title">Urutan Estafet Cakupan {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Setiap baris = satu cakupan beserta item pekerjaan di dalamnya.</p>
+        </div>
+        <span id="apScopeBadge" class="card-meta">{{ view.scope_total }} cakupan</span>
+      </div>
+      <div class="table-wrap ap-table-wrap" tabindex="0" role="region" aria-label="Tabel urutan estafet cakupan per area">
+        <table class="grid ap-table">
+          <caption class="sr-only">Urutan estafet cakupan per area</caption>
+          <thead><tr><th scope="col">Area</th><th scope="col" class="num">No.</th><th scope="col">Cakupan</th><th scope="col" class="num">Item</th><th scope="col" class="num">Bobot</th><th scope="col">Periode</th></tr></thead>
+          <tbody>
+            {% for area in view.areas %}
+            {% for scope in area.scopes %}
+            <tr>
+              <td data-label="Area"><span class="flow-swatch" style="background:{{ area.color }};border-color:{{ area.color }}"></span>{{ area.name }}</td>
+              <td data-label="Urutan" class="num"><span class="ap-seq">{{ scope.sequence }}</span></td>
+              <td data-label="Cakupan"><strong>{{ scope.name }}</strong><span class="ap-table-sub">{% if scope.team_count %}{{ scope.team_count }} tim terlibat{% endif %}</span></td>
+              <td data-label="Item" class="num">{{ scope.item_count }}</td>
+              <td data-label="Bobot" class="num">{{ scope.weight_pct|pct }}%</td>
+              <td data-label="Periode">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</td>
+            </tr>
+            {% endfor %}
+            {% endfor %}
+            {% if not view.has_scopes %}<tr><td colspan="6" class="table-empty-cell">Belum ada cakupan pada filter area ini.</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/areaplan.js') }}" defer></script>
+{% endblock %}

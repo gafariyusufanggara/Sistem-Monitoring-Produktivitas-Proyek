@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="shell">
+  <aside id="appSidebar" class="sidebar" aria-label="Navigasi utama">
+    <div class="sidebar-head">
+      <span class="sidebar-logo"><img src="{{ url_for('static', filename='assets/logo.svg') }}" width="22" height="22" alt=""></span>
+      <div class="sidebar-brand-wrap">
+        <span class="sidebar-brand">SMP</span>
+        <span class="sidebar-sub">Monitoring Produktivitas</span>
+      </div>
+      <button class="sidebar-close" type="button" data-action="close-sidebar" aria-label="Tutup menu navigasi">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <nav id="sidebarNav" class="sidebar-nav" aria-label="Modul">
+      <div class="sidebar-group">
+        <span class="sidebar-group-label">Ringkasan</span>
+        <a class="nav-btn" href="{{ url_for('web.home') }}"{% if nav_active == 'dashboard' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Dashboard</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('web.progress') }}"{% if nav_active == 'progress' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 19V5"/><path d="M4 19h16"/><path d="m7 15 4-4 3 3 5-6"/></svg>
+          <span>Rencana Progress</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('web.work_plan') }}"{% if nav_active == 'work_plan' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9"/><path d="M8 12h11"/><path d="M5 18h7"/><path d="M3 3v18"/></svg>
+          <span>Rencana Kerja</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('web.area_plan') }}"{% if nav_active == 'area_plan' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4"/><path d="M6 16v-2h12v2"/></svg>
+          <span>Rencana Area</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('web.productivity') }}"{% if nav_active == 'productivity' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 17v-3M12 17v-6M16 17v-4"/></svg>
+          <span>Rencana Produktivitas</span>
+        </a>
+      </div>
+      <div class="sidebar-group">
+        <span class="sidebar-group-label">Perencanaan</span>
+        <a class="nav-btn" href="{{ url_for('planning.page') }}"{% if nav_active == 'planning' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+          <span>Area &amp; Pekerjaan</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('catalog.page') }}"{% if nav_active == 'catalog' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+          <span>Tim &amp; Item Pekerjaan</span>
+        </a>
+        <a class="nav-btn" href="{{ url_for('calendar.page') }}"{% if nav_active == 'calendar' %} aria-current="page"{% endif %}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+          <span>Kalender Kerja</span>
+        </a>
+      </div>
+    </nav>
+  </aside>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" data-action="close-sidebar" aria-hidden="true"></div>
+  <div class="workspace">
+    <header class="topbar">
+      <button class="menu-toggle" type="button" data-action="toggle-sidebar" aria-expanded="false" aria-controls="appSidebar" aria-label="Buka menu navigasi">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="topbar-context">
+        <p class="topbar-sub">{{ project_name }}</p>
+        <p class="topbar-title">{{ page_title }}</p>
+      </div>
+      <div class="topbar-account">
+        <button class="topbar-user" type="button" aria-expanded="false" aria-controls="accountMenu">
+          <span class="topbar-avatar" aria-hidden="true">{{ g.user.email.split('@')[0][:2]|upper }}</span>
+          <span class="topbar-role">{{ g.user.role.name|title }}</span>
+          <svg class="topbar-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="accountMenu" class="account-menu" hidden>
+          <div class="account-head">
+            <span class="topbar-avatar" aria-hidden="true">{{ g.user.email.split('@')[0][:2]|upper }}</span>
+            <div class="account-head-copy">
+              <strong>{{ g.user.role.name|title }}</strong>
+              <span title="{{ g.user.email }}">{{ g.user.email }}</span>
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('web.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="account-item" type="submit">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+              <span>Keluar</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="main" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<div id="toastStack" class="toast-stack" aria-live="polite">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <p class="toast {{ category }}" role="status">{{ message }}</p>
+  {% endfor %}
+  {% if toast %}
+  <p class="toast {{ toast_kind }}" role="status">{{ toast }}</p>
+  {% endif %}
+</div>
+{% endblock %}

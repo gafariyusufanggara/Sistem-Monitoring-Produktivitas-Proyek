@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Masuk{% endblock %}
+{% block body %}
+<main id="main" class="login-wrap">
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="login-hero">
+      <div class="login-brand">
+        <span class="sidebar-logo"><img src="{{ url_for('static', filename='assets/logo.svg') }}" width="24" height="24" alt=""></span>
+        <span>SMP</span>
+      </div>
+      <div class="login-intro">
+        <h1 id="login-title">Sistem Monitoring Produktivitas Proyek</h1>
+        <p>Baseline rencana dengan bobot otomatis dan jadwal estafet antar-tim lapangan.</p>
+      </div>
+    </div>
+    <div class="login-body">
+      <header class="login-heading">
+        <h2>Masuk ke ruang kerja</h2>
+        <p>Gunakan akun Admin yang dibuat saat setup awal.</p>
+      </header>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <div class="notice {{ 'notice-success' if category == 'success' else 'notice-warning' }}" role="status">{{ message }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      {% if error %}
+        <div class="notice notice-warning" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('web.login_submit', next=request.args.get('next')) }}" class="login-form" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="field">
+          <label for="email">Email Akun Proyek</label>
+          <input id="email" name="email" class="input" type="email" autocomplete="username" required value="{{ email }}">
+        </div>
+
+        {% if password_required %}
+        <div class="field">
+          <label for="password">Kata Sandi</label>
+          <input id="password" name="password" class="input" type="password" autocomplete="current-password" required>
+        </div>
+        {% endif %}
+
+        <button class="btn btn-primary" type="submit">Masuk</button>
+      </form>
+
+      {% if not password_required %}
+      <div class="notice notice-warning" role="status">Mode development: kata sandi tidak diminta. Set <code>SMP_PHASE=production</code> di <code>.env</code> sebelum dipakai sungguhan.</div>
+      {% endif %}
+
+      <aside class="login-note" aria-label="Keamanan sesi">
+        <strong>Sesi aman</strong>
+        <p>Hanya akun Admin yang dapat masuk. Sesi berakhir otomatis setelah 12 jam atau saat Anda keluar.</p>
+      </aside>
+    </div>
+  </section>
+</main>
+{% endblock %}

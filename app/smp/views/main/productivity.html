@@ -1,0 +1,195 @@
+{% extends "main/shell.html" %}
+{% block title %}Rencana Produktivitas{% endblock %}
+{% block content %}
+<section id="view-productivity" class="view" aria-labelledby="repTitle">
+  <header class="report-header">
+    <div class="report-heading">
+      <span class="page-icon is-success" aria-hidden="true"><svg class="icon"><use href="#i-report"/></svg></span>
+      <h1 id="repTitle">Rencana Produktivitas</h1>
+      <p>Kebutuhan tenaga kerja berdasarkan baseline proyek, bukan realisasi.</p>
+    </div>
+  </header>
+
+  <section class="card report-controls" aria-label="Filter rencana">
+    <form class="report-control" method="get" action="{{ url_for('web.productivity') }}">
+      <label class="report-control-label" for="reportAreaSelect">Area fasilitas</label>
+      <select id="reportAreaSelect" class="input" name="area" onchange="this.form.requestSubmit()">
+        <option value="ALL"{% if view.area_id is none %} selected{% endif %}>Semua area fasilitas</option>
+        {% for area in view.areas %}
+        <option value="{{ area.id }}"{% if view.area_id == area.id %} selected{% endif %}>{{ area.name }}</option>
+        {% endfor %}
+      </select>
+      <input type="hidden" name="gran" value="{{ view.granularity }}">
+      <noscript><button class="btn btn-secondary" type="submit">Terapkan</button></noscript>
+    </form>
+    <div class="report-control is-right">
+      <span class="report-control-label" id="granLabel">Periode rencana</span>
+      <span class="gran-group" role="group" aria-labelledby="granLabel">
+        {% for value, label in [('DAILY', 'Harian'), ('WEEKLY', 'Mingguan'), ('MONTHLY', 'Bulanan')] %}
+        <a class="gran-btn" href="{{ url_for('web.productivity', area=(view.area_id or 'ALL'), gran=value) }}" aria-current="{{ 'page' if view.granularity == value else 'false' }}">{{ label }}</a>
+        {% endfor %}
+      </span>
+    </div>
+  </section>
+
+  <div id="reportMetrics" class="report-metrics" aria-label="Ringkasan rencana produktivitas">
+    {% for stat in view.stats %}
+    <div class="report-metric">
+      <span class="report-metric-label">{{ stat.label }}</span>
+      <strong>{{ stat.value }}</strong>
+      <span class="report-metric-unit">{{ stat.sub }}</span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="report-panels">
+    <section class="card report-chart-card" aria-labelledby="manpowerChartTitle">
+      <div class="report-card-head">
+        <div>
+          <h2 id="manpowerChartTitle">Puncak personel per periode {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p>Jumlah personel aktif tertinggi dalam satu hari pada tiap periode.</p>
+        </div>
+      </div>
+      <p id="manpowerChartHint" class="report-chart-hint">Pilih batang atau baris tabel untuk melihat rincian periode. Geser batang ke samping untuk periode lain.</p>
+      <div id="manpowerBox" class="report-chart">
+        {% if view.has_data %}
+        <div class="mp-chart-layout">
+          <div class="mp-axis" aria-hidden="true">{% for tick in view.axis %}<span>{{ tick }}</span>{% endfor %}</div>
+          <div class="mp-scroll">
+            <div class="mp-columns" role="group" aria-label="Puncak personel dalam orang">
+              {% for row in view.periods %}
+              <a class="mp-column{% if row.is_peak %} is-peak{% endif %}" href="{{ url_for('web.productivity', area=(view.area_id or 'ALL'), gran=view.granularity, period=row.key) }}#manpowerDetail"{% if row.is_selected %} aria-current="true"{% endif %} aria-label="{{ row.label }}: {{ row.peak }} orang{% if row.is_peak %}, puncak tertinggi{% endif %}" style="--mp-height:{{ row.height_pct }}%">
+                <span class="mp-plot" aria-hidden="true"><span class="mp-mark"><span class="mp-count">{{ row.peak }}</span></span></span>
+                <span class="mp-period" aria-hidden="true">{{ row.short }}</span>
+              </a>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <div class="report-empty">
+          <strong>Belum ada pekerjaan terjadwal</strong>
+          <span>Tambahkan item pekerjaan beserta tim di Area &amp; Pekerjaan; histogram personel muncul otomatis.</span>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if view.team_load %}
+    <section class="card team-load-card" aria-labelledby="teamLoadTitle">
+      <div class="report-card-head">
+        <div>
+          <h2 id="teamLoadTitle">Beban kerja tim {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p>Hari kerja terpakai tiap tim dari {{ view.horizon_days }} hari kerja pada filter ini.</p>
+        </div>
+        <span class="card-meta">{{ view.team_load|length }} tim ditugaskan</span>
+      </div>
+      <ul class="team-load-list">
+        {% for team in view.team_load %}
+        <li class="team-load-row">
+          <span class="team-load-name">{{ team.name }}<span class="report-row-sub">{{ team.headcount }} orang</span></span>
+          <span class="meter" aria-hidden="true"><span class="meter-fill" style="width:{{ team.share_pct }}%"></span></span>
+          <span class="team-load-days"><strong>{{ team.days }}</strong> hari<span class="report-row-sub">{{ team.share_pct|round|int }}%</span></span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if view.selected %}
+    {% set selected = view.selected %}
+    <section class="card mp-detail" id="manpowerDetail" aria-labelledby="manpowerDetailTitle">
+      <h2 id="manpowerDetailTitle" tabindex="-1">Rincian periode {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+      <p id="manpowerStatus" class="sr-only" role="status">{{ selected.label }}, puncak {{ selected.peak }} orang{% if selected.peak_date %} pada {{ selected.peak_date|tgl }}{% endif %}.</p>
+      <div id="manpowerDetailData">
+        <div class="mp-detail-summary">
+          <strong>{{ selected.label }}</strong>
+          <span class="mp-detail-peak">{{ selected.peak }} orang</span>
+          <span>{% if selected.peak_date %}Puncak pada {{ selected.peak_date|tgl }}{% else %}Belum ada personel terjadwal{% endif %}</span>
+          {% if selected.peak_days > 1 %}<span>Puncak terjadi pada {{ selected.peak_days }} hari. Rincian memakai hari pertama.</span>{% endif %}
+        </div>
+        <div class="mp-detail-grid">
+          <div>
+            <h3>Tim pada hari puncak</h3>
+            {% if selected.peak_teams %}
+            <ul class="mp-facts">
+              {% for team in selected.peak_teams %}<li><span>{{ team.name }}</span><strong>{{ team.headcount }} orang</strong></li>{% endfor %}
+            </ul>
+            {% else %}
+            <p>Tidak ada tim terjadwal.</p>
+            {% endif %}
+          </div>
+          <div>
+            <h3>Output rencana periode</h3>
+            {% set outputs = [] %}
+            {% for type in view.types %}{% if selected.qty_by_type.get(type.id, 0) %}{% set _ = outputs.append(type) %}{% endif %}{% endfor %}
+            {% if outputs %}
+            <ul class="mp-facts">
+              {% for type in outputs %}<li><span>{{ type.name }}</span><strong>{{ selected.qty_by_type.get(type.id, 0)|vol }} {{ type.uom }}</strong></li>{% endfor %}
+            </ul>
+            {% else %}
+            <p>Tidak ada output rencana.</p>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card report-table-card" aria-labelledby="manpowerTableTitle">
+      <div class="report-card-head">
+        <div>
+          <h2 id="manpowerTableTitle">Perbandingan periode {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p>Pilih periode untuk memperbarui rincian di atas. Cakupan yang ditampilkan terjadwal pada periode tersebut. Tim aktif dihitung sepanjang periode; kumulatif memakai bobot proyek, bukan bobot area.</p>
+        </div>
+        <span id="manpowerRowCount" class="card-meta">{{ view.period_count }} periode</span>
+      </div>
+      <div class="table-wrap report-table-wrap" tabindex="0" role="region" aria-label="Tabel rincian tenaga kerja per periode rencana">
+        <table id="manpowerTable" class="grid stacked report-table">
+          <caption class="sr-only">Rincian tenaga kerja, hari kerja, dan bobot per periode rencana</caption>
+          <thead>
+            <tr><th scope="col">Periode</th><th scope="col" class="num">Puncak Personel</th><th scope="col">Tim Aktif</th><th scope="col" class="num">Hari Kerja</th><th scope="col" class="num">Bobot Periode</th><th scope="col" class="num">Kumulatif</th><th scope="col">{% if view.area_id is none %}Area Fasilitas dan cakupan{% else %}Cakupan terjadwal{% endif %}</th></tr>
+          </thead>
+          <tbody>
+            {% for row in view.periods %}
+            <tr{% if row.is_selected %} class="mp-selected"{% endif %}>
+              <td data-label="Periode"><a class="mp-row-button" href="{{ url_for('web.productivity', area=(view.area_id or 'ALL'), gran=view.granularity, period=row.key) }}#manpowerDetail"{% if row.is_selected %} aria-current="true"{% endif %}>{{ row.label }}</a></td>
+              <td class="num" data-label="Puncak personel"><span class="report-peak">{{ row.peak }}</span><span class="report-row-sub">orang</span></td>
+              <td data-label="Tim aktif">{{ row.team_count }} tim<span class="report-row-sub">dari {{ view.team_load|length }} tim</span></td>
+              <td class="num" data-label="Hari kerja">{{ row.active_days }}</td>
+              <td class="num" data-label="Bobot periode">{{ row.added_pct|pct }}%</td>
+              <td class="num" data-label="Kumulatif"><span class="report-cum">{{ row.cumulative_pct|pct }}%</span></td>
+              <td data-label="{% if view.area_id is none %}Area fasilitas dan cakupan{% else %}Cakupan terjadwal{% endif %}">
+                {% if row.areas %}
+                <div class="report-area-list">
+                  {% for area in row.areas %}
+                  <div class="report-area-group">
+                    {% if view.area_id is none %}<strong>{{ area.name }}</strong>{% endif %}
+                    <ul class="report-scope-list">
+                      {% for scope in area.scopes[:3] %}<li>{{ scope.sequence_order }}. {{ scope.name }}</li>{% endfor %}
+                    </ul>
+                    {% if area.scopes|length > 3 %}
+                    <details class="report-scope-more">
+                      <summary>Lihat {{ area.scopes|length - 3 }} cakupan lainnya<span class="sr-only"> untuk {{ area.name }}, {{ row.label }}</span></summary>
+                      <ul class="report-scope-list">{% for scope in area.scopes[3:] %}<li>{{ scope.sequence_order }}. {{ scope.name }}</li>{% endfor %}</ul>
+                    </details>
+                    {% endif %}
+                  </div>
+                  {% endfor %}
+                </div>
+                {% else %}–{% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="card-sub">Belum ada periode rencana.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/productivity.js') }}" defer></script>
+{% endblock %}

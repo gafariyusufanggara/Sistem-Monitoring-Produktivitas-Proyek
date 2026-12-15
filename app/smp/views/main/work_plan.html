@@ -1,0 +1,231 @@
+{% extends "main/shell.html" %}
+{% block title %}Rencana Kerja{% endblock %}
+{% macro task_card(task, lane, show_area) %}
+<button type="button" class="assignment-task" data-task-id="{{ task.id }}" data-team="{{ lane.team_id }}" aria-haspopup="dialog">
+  <strong>{{ task.scope_name }}</strong>
+  <span class="assignment-type">{{ task.type_name }}</span>
+  {% if show_area %}<span class="assignment-area">{{ task.area_name }}</span>{% endif %}
+  <span class="assignment-date">{{ task.start|tgl }} – {{ task.end|tgl }}</span>
+  {% if task.type_id != lane.primary_type_id %}<span class="badge badge-warning-subtle">Lintas spesialisasi</span>{% endif %}
+</button>
+{% endmacro %}
+{% block content %}
+<section id="view-work-plan" class="view" aria-labelledby="timeTitle">
+  <header class="tl-header">
+    <div class="tl-heading">
+      <span class="page-icon is-warning" aria-hidden="true"><svg class="icon"><use href="#i-flow"/></svg></span>
+      <h1 id="timeTitle">Rencana Kerja Tim</h1>
+      <p>Perpindahan tim antar cakupan, jumlah orang, kapasitas harian, dan penugasan lintas spesialisasi.</p>
+    </div>
+    <div class="tl-controls">
+      <form class="tl-control" method="get" action="{{ url_for('web.work_plan') }}">
+        <label class="tl-control-label" for="timelineAreaSelect">Area fasilitas</label>
+        <select id="timelineAreaSelect" class="input" name="area" onchange="this.form.requestSubmit()">
+          <option value="ALL"{% if view.area_id is none %} selected{% endif %}>Semua area fasilitas</option>
+          {% for area in view.areas %}
+          <option value="{{ area.id }}"{% if view.area_id == area.id %} selected{% endif %}>{{ area.name }}</option>
+          {% endfor %}
+        </select>
+        <input type="hidden" name="team" value="{{ view.team_id or '' }}">
+        <input type="hidden" name="view" value="{{ view.view }}">
+        <noscript><button class="btn btn-secondary" type="submit">Terapkan</button></noscript>
+      </form>
+      <div class="tl-control">
+        <span class="tl-control-label">Laporan</span>
+        <a id="tlExportLink" class="btn btn-secondary" href="{{ url_for('web.export_excel', area=(view.area_id or 'ALL')) }}">
+          <svg class="icon" aria-hidden="true"><use href="#i-report"/></svg>
+          Unduh Excel
+        </a>
+      </div>
+    </div>
+  </header>
+
+  {% if not view.has_data %}
+  <div class="planning-empty">
+    <strong>Belum ada penugasan tim</strong>
+    <span>Tambahkan item pekerjaan beserta timnya di Area &amp; Pekerjaan; jadwal estafet muncul otomatis.</span>
+  </div>
+  {% else %}
+
+  <div id="timelineSummary" class="tl-summary" aria-label="Ringkasan rencana kerja tim">
+    {% for stat in view.stats %}
+    <div class="tl-stat">
+      <span class="tl-stat-label">{{ stat.label }}</span>
+      <span class="tl-stat-value">{{ stat.value }}{% if stat.unit %} <span class="tl-stat-unit">{{ stat.unit }}</span>{% endif %}</span>
+      <span class="tl-stat-sub">{{ stat.sub }}</span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="tl-views">
+    <span id="tlViewLabel" class="tl-control-label">Tampilan</span>
+    <span class="gran-group" role="group" aria-labelledby="tlViewLabel">
+      <a class="gran-btn" href="{{ url_for('web.work_plan', area=(view.area_id or 'ALL'), team=(view.team_id or ''), view='FLOW') }}" aria-current="{{ 'page' if view.view == 'FLOW' else 'false' }}">Diagram Alur</a>
+      <a class="gran-btn" href="{{ url_for('web.work_plan', area=(view.area_id or 'ALL'), team=(view.team_id or ''), view='GANTT') }}" aria-current="{{ 'page' if view.view == 'GANTT' else 'false' }}">Gantt Estafet</a>
+    </span>
+  </div>
+
+  {% if view.overlaps %}
+  <div class="notice notice-warning" role="status">
+    <strong>Tumpang tindih jadwal tim terdeteksi</strong>
+    <ul>
+      {% for overlap in view.overlaps %}
+      <li>{{ overlap.team_name }}: {{ overlap.a_text }} ↔ {{ overlap.b_text }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <section class="card tl-chart-card">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="teamChartTitle" class="card-title">{% if view.view == 'GANTT' %}Linimasa Estafet (Gantt){% else %}Alur Pergerakan Tim &amp; Estafet Cakupan{% endif %} {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+        <p id="teamChartSub" class="card-sub">{% if view.view == 'GANTT' %}Geser linimasa untuk melihat tanggal. Pilih batang atau nama pekerjaan untuk membuka rincian.{% else %}Ikuti urutan penugasan tiap tim. Tabel di bawah memuat rincian yang sama.{% endif %}</p>
+      </div>
+      <div class="toolbar assignment-toolbar">
+        <form class="tl-control" method="get" action="{{ url_for('web.work_plan') }}">
+          <label class="tl-control-label" for="timelineTeamSelect">Tim pada diagram</label>
+          <select id="timelineTeamSelect" class="input" name="team" onchange="this.form.requestSubmit()"{% if not view.teams %} disabled{% endif %}>
+            <option value="">Semua tim</option>
+            {% for team in view.teams %}
+            <option value="{{ team.id }}"{% if view.team_id == team.id %} selected{% endif %}>{{ team.name }}</option>
+            {% endfor %}
+          </select>
+          <input type="hidden" name="area" value="{{ view.area_id or 'ALL' }}">
+          <input type="hidden" name="view" value="{{ view.view }}">
+          <noscript><button class="btn btn-secondary btn-sm" type="submit">Terapkan</button></noscript>
+        </form>
+        <button id="tlExpandBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Buka diagram layar penuh"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-expand"/></svg>Layar Penuh</button>
+      </div>
+    </div>
+    <div id="workplanChart" class="chart-box tl-chart-box" data-view="{{ view.view }}"{% if view.view == 'GANTT' and view.chart_data %} style="--chart-rows:{{ view.chart_data['items']|length }}"{% endif %}>
+      {% if view.view == 'FLOW' %}
+      <div class="assignment-flow">
+        <div class="assignment-flow-scroll" tabindex="0" role="region" aria-label="Jalur penugasan tim">
+          {% for lane in view.lanes %}
+          <section class="assignment-lane" aria-label="{{ lane.team_name }}">
+            <header class="assignment-team">
+              <h3>{{ lane.team_name }}</h3>
+              <span>{{ lane.headcount }} orang</span>
+              <span>{{ lane.count }} penugasan</span>
+            </header>
+            <ol class="assignment-track" role="list">
+              {% for step in lane.steps %}
+              <li class="assignment-step">
+                {% if not loop.first %}
+                {% if step.gap %}
+                <div class="assignment-gap"><strong>Jeda {{ step.gap.days }} hari kerja</strong><span>{{ step.gap.range_label }}</span></div>
+                {% else %}
+                <span class="assignment-arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 9h13m-5-5 5 5-5 5"/></svg></span>
+                {% endif %}
+                {% endif %}
+                {% if step.tasks|length > 1 %}
+                <div class="assignment-conflict">
+                  <span class="assignment-conflict-label">Tumpang tindih</span>
+                  {% for task in step.tasks %}{{ task_card(task, lane, view.area_id is none) }}{% endfor %}
+                </div>
+                {% else %}
+                {{ task_card(step.tasks[0], lane, view.area_id is none) }}
+                {% endif %}
+              </li>
+              {% endfor %}
+            </ol>
+          </section>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <noscript><p class="assignment-empty">Aktifkan JavaScript untuk melihat Gantt. Tabel penugasan di bawah memuat data yang sama.</p></noscript>
+      {% endif %}
+    </div>
+    <script type="application/json" id="workplanData">{{ view.chart_data|tojson }}</script>
+  </section>
+
+  <dialog id="diagramModal" class="modal-backdrop diagram-modal-backdrop" aria-labelledby="diagramModalTitle">
+    <div class="diagram-modal">
+      <div class="diagram-modal-head">
+        <div>
+          <h3 id="diagramModalTitle">{{ 'Linimasa Estafet (Gantt)' if view.view == 'GANTT' else 'Alur Pergerakan Tim dan Estafet Cakupan' }}</h3>
+          <p id="diagramModalSub" class="diagram-modal-sub">{{ view.area_name or 'Semua area fasilitas' }}</p>
+        </div>
+        <button type="button" class="btn btn-ghost" data-action="close-diagram" aria-label="Tutup tampilan layar penuh"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>Tutup</button>
+      </div>
+      <div id="diagramModalBody" class="diagram-modal-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="taskModal" class="modal-backdrop" aria-labelledby="taskModalTitle" aria-describedby="taskModalSub">
+    <div class="modal-card wide">
+      <div class="modal-head light">
+        <div>
+          <h3 id="taskModalTitle"></h3>
+          <p id="taskModalSub"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-task" aria-label="Tutup detail pekerjaan"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>Tutup</button>
+      </div>
+      <div id="taskModalBody" class="modal-body"></div>
+    </div>
+  </dialog>
+
+  <div class="tl-lower">
+    <section class="card idle-panel" aria-labelledby="idleTitle">
+      <div class="idle-panel-head">
+        <div>
+          <h2 id="idleTitle" class="card-title">Deteksi Team Idle Time {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Celah hari kerja kosong di antara dua penugasan tim.</p>
+        </div>
+        <span id="idleCountBadge" class="badge {{ 'badge-warning-subtle' if view.idle else 'badge-success' }}">{% if view.idle %}{{ view.idle|length }} celah{% else %}Tidak ada celah{% endif %}</span>
+      </div>
+      <div id="idleList" class="idle-list">
+        {% if view.idle %}
+        {% for gap in view.idle %}
+        <article class="idle-item">
+          <div class="idle-item-main">
+            <strong>{{ gap.team_name }}</strong>
+            <span class="idle-route">{{ gap.between }}</span>
+            <span class="idle-range">Kosong pada {{ gap.range_label }}</span>
+          </div>
+          <div class="idle-duration" aria-label="{{ gap.days }} hari kerja idle"><strong>{{ gap.days }}</strong><span>hari kerja</span></div>
+        </article>
+        {% endfor %}
+        {% else %}
+        <div class="idle-empty">
+          <span class="idle-empty-mark" aria-hidden="true">✓</span>
+          <div><strong>Jadwal tim tersusun optimal</strong><span>Tidak ada celah hari kerja kosong di antara penugasan tim.</span></div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card tl-assign">
+      <div class="view-head card-head">
+        <div>
+          <h3 id="assignTitle" class="card-title">Tabel Riwayat Penugasan &amp; Produktivitas Tim {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h3>
+          <p class="card-sub">Setiap baris = satu penugasan tim pada satu item pekerjaan.</p>
+        </div>
+        <span id="assignCountBadge" class="card-meta">{{ view.rows|length }} penugasan</span>
+      </div>
+      <div class="table-wrap tl-table-wrap" tabindex="0" role="region" aria-labelledby="assignTitle">
+        <table class="grid tl-table">
+          <caption class="sr-only">Penugasan tim</caption>
+          <thead><tr><th scope="col">Tim</th><th scope="col">Cakupan &amp; Item</th><th scope="col">Periode</th><th scope="col" class="num">Target Output Tim</th></tr></thead>
+          <tbody>
+            {% for row in view.rows %}
+            <tr data-key="{{ row.item_id }}">
+              <td data-label="Tim"><span class="tl-team-name">{{ row.team_name }}</span><span class="tl-team-meta">{{ row.headcount }} orang · {{ 'Lintas spesialisasi' if row.cross else 'Tugas utama' }}</span></td>
+              <td data-label="Cakupan &amp; Item"><strong>{{ row.scope_name }}</strong><span class="tl-team-meta">{{ row.type_name }}</span></td>
+              <td data-label="Periode"><span class="tl-team-meta">{{ row.period }}</span><span class="tl-team-meta">{{ row.duration }} hari kerja</span></td>
+              <td data-label="Target Output Tim" class="num">{{ row.target }} {{ row.uom }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/workplan.js') }}" defer></script>
+{% endblock %}

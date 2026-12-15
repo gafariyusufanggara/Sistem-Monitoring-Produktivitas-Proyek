@@ -1,0 +1,63 @@
+# Graphify ignore — SMP (Sistem Monitoring Produktivitas Proyek)
+# Disesuaikan 2026-12-03 dari starter. Syntax sama dengan .gitignore.
+# Tujuan: graph hanya memuat dokumen produk, kode produk (saat ada), dan prototipe.
+
+# --- SOP dan tooling agen: bukan konten proyek ---
+.opencode/*
+!.opencode/STACK.md
+.github/
+.hallmark/
+.playwright-cli/
+AGENTS.md
+
+# --- arsip dan paket biner ---
+*.rar
+prototype.rar
+Monitoring Produktifitas Proyek V2 Prototype.rar
+
+# --- dependensi dan keluaran build ---
+node_modules/
+dist/
+build/
+out/
+coverage/
+graphify-out/
+eval/
+*.exe
+*.dll
+*.bin
+*.pyc
+__pycache__/
+prototype/vendor/
+
+# --- rahasia dan lingkungan lokal ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+secret*.key
+data/
+backups/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# --- gambar dan tangkapan layar (bukan sumber graph) ---
+*.png
+*.jpg
+*.jpeg
+*.webp
+prototype/**/*.png
+.hallmark/shots/
+
+# --- log dan sampah editor ---
+*.log
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

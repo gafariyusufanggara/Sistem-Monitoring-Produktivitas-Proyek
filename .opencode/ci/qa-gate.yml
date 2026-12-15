@@ -1,0 +1,441 @@
+# Copy to .github/workflows/qa-gate.yml. Configure commands here (trusted project
+# policy), not in event payloads. This workflow checks; it does not deploy.
+name: qa-gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    env:
+      QA_WEB_MODE: auto       # auto | web | native | none; use web for mixed repos with web UI
+      QA_WEB_INSTALL: ""     # frozen install when needed (e.g. "npm ci --prefix web")
+      QA_WEB_BUILD: ""       # actual production/preview build, never a deployment command
+      QA_WEB_ARTIFACT: ""    # generated artifact directory (required with QA_WEB_BUILD)
+      QA_WEB_PREVIEW: ""     # serve the built artifact, not a dev build; loopback only
+      QA_WEB_URL: ""         # preview page URL for both gates (required with QA_WEB_PREVIEW)
+      QA_ARTIFACT_ID: ""     # optional real ID for an externally prepared candidate
+      QA_UI_TARGET: ""       # optional G4 source override, relative to repo
+      QA_UI_URL: ""          # legacy G4 URL override (when no shared preview)
+      QA_PERF_TARGET: ""     # optional HTML path/dir, relative to repo
+      QA_PERF_URL: ""        # legacy G6 URL override (when no shared preview)
+      QA_PERF_ASSET_ROOT: "" # static path mode only; folder mapping to /
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve web surface
+        id: surface
+        run: |
+          files=$(git ls-files | grep -vE '(^|/)(\.opencode|docs|test|tests|examples|fixtures|node_modules)/' || true)
+          case "$QA_WEB_MODE" in
+            web) ;;
+            native|none)
+              if [[ -n "$QA_WEB_BUILD$QA_WEB_ARTIFACT$QA_WEB_PREVIEW$QA_WEB_URL$QA_UI_TARGET$QA_UI_URL$QA_PERF_TARGET$QA_PERF_URL" ]]; then
+                echo '::error::Web settings conflict with QA_WEB_MODE=native/none.'
+                exit 1
+              fi
+              echo "Web checks not applicable (QA_WEB_MODE=$QA_WEB_MODE); native device checks are separate."
+              exit 0 ;;
+            auto)
+              if [[ -n "$QA_WEB_BUILD$QA_WEB_ARTIFACT$QA_WEB_PREVIEW$QA_WEB_URL$QA_UI_TARGET$QA_UI_URL$QA_PERF_TARGET$QA_PERF_URL" ]]; then
+                : # Explicit web settings override detection (including in a mixed repo).
+              elif grep -Eiq '\.(html|vue|svelte|astro|jsx|tsx|css)$' <<< "$files"; then
+                native=$(git grep -lE '"(expo|react-native)"[[:space:]]*:' -- ':(glob)**/package.json' ':(exclude,glob)**/fixtures/**' ':(exclude,glob)**/examples/**' || true)
+                if [[ -n "$native" ]] || grep -qE '(^|/)(pubspec\.yaml|Podfile)$' <<< "$files"; then
+                  browser=$(git grep -lE '"(next|vite|react-dom|react-native-web)"[[:space:]]*:' -- ':(glob)**/package.json' ':(exclude,glob)**/fixtures/**' ':(exclude,glob)**/examples/**' || true)
+                  if [[ -n "$browser" ]] || grep -Eiq '\.(html|vue|svelte|astro)$' <<< "$files"; then
+                    echo '::error::Possible mixed web/native repo. Set QA_WEB_MODE=native or configure the web artifact/target.'
+                    exit 1
+                  fi
+                  echo 'Native signals found with no browser-specific sources. Web checks skipped; set QA_WEB_MODE=web for a web build.'
+                  exit 0
+                fi
+              else
+                echo 'No web surfaces detected; set QA_WEB_MODE=web for undetected web apps. Native device checks are separate.'
+                exit 0
+              fi ;;
+            *) echo '::error::QA_WEB_MODE must be auto, web, native, or none.'; exit 1 ;;
+          esac
+          echo 'run=true' >> "$GITHUB_OUTPUT"
+      - name: Install browser tooling
+        if: steps.surface.outputs.run == 'true'
+        run: |
+          npm install --global puppeteer-core@25.18.1
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: Prepare web artifact and preview
+        if: steps.surface.outputs.run == 'true'
+        id: prepare
+        run: |
+          if [[ -n "$QA_WEB_ARTIFACT" && -z "$QA_WEB_BUILD" ]] || [[ -n "$QA_WEB_BUILD" && -z "$QA_WEB_ARTIFACT" ]]; then
+            echo '::error::Set QA_WEB_BUILD and QA_WEB_ARTIFACT together.'
+            exit 1
+          fi
+          if [[ -n "$QA_WEB_PREVIEW" && ( -z "$QA_WEB_URL" || -z "$QA_WEB_ARTIFACT" ) ]] || [[ -n "$QA_WEB_URL" && -n "$QA_UI_URL$QA_PERF_URL" ]]; then
+            echo '::error::QA_WEB_PREVIEW needs a built artifact and QA_WEB_URL; do not combine shared and legacy URLs.'
+            exit 1
+          fi
+          if [[ -n "$QA_WEB_INSTALL" ]]; then bash -euo pipefail -c "$QA_WEB_INSTALL"; fi
+          if [[ -n "$QA_WEB_BUILD" ]]; then
+            artifact=$(realpath -m -- "$QA_WEB_ARTIFACT")
+            if [[ "$artifact" != "$PWD/"* || -e "$artifact" || -L "$artifact" || -n "$(git ls-files -- "$QA_WEB_ARTIFACT")" ]]; then
+              echo '::error::QA_WEB_ARTIFACT must name a fresh generated directory inside the checkout.'
+              exit 1
+            fi
+            bash -euo pipefail -c "$QA_WEB_BUILD"
+            if [[ ! -d "$artifact" || "$(realpath -- "$artifact")" != "$artifact" || -z "$(find "$artifact" -type f -print -quit)" ]]; then
+              echo '::error::Configured artifact directory was not populated.'
+              exit 1
+            fi
+            if [[ -n "$(find "$artifact" ! -type f ! -type d -print -quit)" ]]; then
+              echo '::error::The web artifact must contain only regular files and directories (no symlinks or special files).'
+              exit 1
+            fi
+            archive="$RUNNER_TEMP/qa-web.tar.gz"
+            tar --force-local -C "$artifact" -czf "$archive" .
+            if [[ -n "$QA_WEB_URL" && -z "$QA_WEB_PREVIEW" ]] || [[ -n "$QA_UI_URL$QA_PERF_URL" ]]; then
+              echo '::error::Use QA_WEB_PREVIEW and QA_WEB_URL for a served CI-built artifact, not an external/legacy URL.'
+              exit 1
+            fi
+            if [[ -z "$QA_WEB_PREVIEW" ]]; then
+              for path in "$QA_PERF_TARGET" "$QA_PERF_ASSET_ROOT"; do
+                [[ -z "$path" ]] && continue
+                if [[ "$(realpath -m -- "$path")" != "$artifact" && "$(realpath -m -- "$path")" != "$artifact/"* ]]; then
+                  echo '::error::Static perf targets and asset root must be inside the built artifact.'
+                  exit 1
+                fi
+              done
+            fi
+            printf 'QA_ARTIFACT_ID=sha256:%s\n' "$(sha256sum "$archive" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+            echo 'archive=true' >> "$GITHUB_OUTPUT"
+          fi
+          ui="${QA_UI_TARGET:-${QA_WEB_ARTIFACT:-${QA_PERF_TARGET:-.}}}"
+          perf="${QA_PERF_TARGET:-$QA_WEB_ARTIFACT}"
+          if [[ ! -e "$ui" ]]; then echo '::error::G4 target does not exist.'; exit 1; fi
+          if [[ -z "$QA_WEB_URL$QA_PERF_URL" ]]; then
+            has_html() {
+              if [[ -d "$1" ]]; then [[ -n "$(find "$1" -maxdepth 1 -type f -iname '*.html' -print -quit)" ]];
+              else [[ -f "$1" && "${1,,}" == *.html ]]; fi
+            }
+            if [[ -z "$perf" && -n "$QA_UI_TARGET" ]]; then perf="$QA_UI_TARGET"; fi
+            if [[ -z "$perf" ]] && has_html .; then perf=.; fi
+            if [[ -z "$perf" ]] || ! has_html "$perf"; then
+              echo '::error::No HTML at the perf target. Configure a built artifact/preview or pin an existing static HTML file/folder with QA_PERF_TARGET.'
+              exit 1
+            fi
+          fi
+          {
+            printf 'ui=%s\n' "$ui"
+            printf 'perf=%s\n' "$perf"
+          } >> "$GITHUB_OUTPUT"
+      - name: Browser gates on the same candidate (G4/G6)
+        if: steps.prepare.outcome == 'success'
+        env:
+          UI_TARGET: ${{ steps.prepare.outputs.ui }}
+          PERF_TARGET: ${{ steps.prepare.outputs.perf }}
+        run: |
+          if [[ -n "$QA_WEB_PREVIEW" ]]; then
+            node -e 'const u = new URL(process.argv[1]); if (!/^https?:$/.test(u.protocol) || !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)) throw Error("QA_WEB_URL must be an HTTP(S) loopback URL");' "$QA_WEB_URL"
+            export QA_WEB_ARTIFACT="$(realpath -- "$QA_WEB_ARTIFACT")"
+            # Keep preview and both checks in one step. The command should exec
+            # a foreground server; do not daemonize or rebuild the artifact.
+            bash -euo pipefail -c "$QA_WEB_PREVIEW" > "$RUNNER_TEMP/qa-web-preview.log" 2>&1 &
+            preview_pid=$!
+            trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+            ready=false
+            for attempt in {1..30}; do
+              if ! kill -0 "$preview_pid" 2>/dev/null; then break; fi
+              if curl --silent --fail --max-time 2 --output /dev/null -- "$QA_WEB_URL"; then ready=true; break; fi
+              sleep 1
+            done
+            if [[ "$ready" != true ]]; then echo '::error::Artifact preview did not become ready.'; exit 1; fi
+          fi
+          result=0
+          args=("$(realpath -- "$UI_TARGET")")
+          url="${QA_WEB_URL:-$QA_UI_URL}"
+          if [[ -n "$url" ]]; then args+=(--url "$url"); fi
+          node .opencode/scripts/qa-gate.mjs "${args[@]}" || result=1
+          url="${QA_WEB_URL:-$QA_PERF_URL}"
+          if [[ -n "$url" ]]; then
+            args=(--url "$url")
+          else
+            args=("$(realpath -- "$PERF_TARGET")")
+            if [[ -n "$QA_PERF_ASSET_ROOT" ]]; then args+=(--asset-root "$QA_PERF_ASSET_ROOT"); fi
+          fi
+          node .opencode/scripts/qa-perf.mjs "${args[@]}" || result=1
+          exit "$result"
+      - name: Upload web candidate
+        if: ${{ !cancelled() && steps.prepare.outputs.archive == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-web-candidate
+          path: ${{ runner.temp }}/qa-web.tar.gz
+          if-no-files-found: error
+      - name: Upload browser gate evidence
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-web-evidence
+          path: |
+            .opencode/gate-status.json
+            .opencode/perf-status.json
+          include-hidden-files: true
+          if-no-files-found: warn
+      # G5 remains risk-scoped browser/visual review; native device evidence is separate.
+
+  api:
+    runs-on: ubuntu-latest
+    env:
+      QA_API_DIR: ""     # legacy single required directory; additive, never filters discovery
+      QA_API_DIRS: ""    # newline-separated expected backend roots (including non-obvious ones)
+      QA_API_SETUP: ""   # per-backend frozen setup; runs in each root with QA_API_FRAMEWORK
+      # Python: create a disposable .venv in each root and install locked runtime
+      # and test dependencies with .venv/bin/python -m pip. Set that interpreter
+      # via each qa-api.config.json's python field (relative to its backend).
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: API checks for each configured backend (G2/G3/G3b)
+        id: api
+        run: |
+          dirs=()
+          missing=0
+          while IFS= read -r -d '' config; do dirs+=("$(dirname "$config")"); done \
+            < <(git ls-files -z -- 'qa-api.config.json' ':(glob)**/qa-api.config.json')
+          if [[ -n "$QA_API_DIR" ]]; then dirs+=("$QA_API_DIR"); fi
+          while IFS= read -r dir; do if [[ -n "$dir" ]]; then dirs+=("$dir"); fi; done <<< "$QA_API_DIRS"
+          # These are advisory signals, not proof: libraries and workspaces can
+          # share these dependencies. List actual backend roots above.
+          while IFS= read -r -d '' manifest; do
+            dir=$(dirname "$manifest")
+            if [[ ! -f "$dir/qa-api.config.json" ]] && grep -qiE 'fastapi|django|flask|"(express|fastify|@nestjs/core|hono)"|gin-gonic|gofiber|labstack/echo|axum|actix-web|rocket|warp' "$manifest"; then
+              echo "::warning::Review possible backend in $dir: no local qa-api.config.json. List all actual backend roots in QA_API_DIRS."
+            fi
+          done < <(git ls-files -z -- ':(glob)**/package.json' ':(glob)**/requirements*.txt' ':(glob)**/pyproject.toml' ':(glob)**/go.mod' ':(glob)**/Cargo.toml')
+          if [[ ${#dirs[@]} -eq 0 ]]; then
+            echo 'No backend contracts discovered; unsupported/undetected services need explicit QA_API_DIRS.'
+            exit 0
+          fi
+          declare -A seen=()
+          ran=false
+          for dir in "${dirs[@]}"; do
+            dir=$(realpath -m -- "$dir")
+            if [[ "$dir" != "$PWD" && "$dir" != "$PWD/"* ]]; then echo '::error::Backend root must be inside the checkout.'; missing=1; continue; fi
+            if [[ -n "${seen[$dir]:-}" ]]; then continue; fi
+            seen[$dir]=1
+            if [[ ! -f "$dir/qa-api.config.json" ]]; then
+              echo "::error::Declared backend $dir is missing qa-api.config.json."
+              missing=1
+              continue
+            fi
+            config="${dir#"$PWD"}"
+            config="${config#/}"
+            if ! git ls-files --error-unmatch -- ":(literal)${config:+$config/}qa-api.config.json" > /dev/null 2>&1; then
+              echo "::error::Backend contract at $dir must be tracked."
+              missing=1
+              continue
+            fi
+            ran=true
+            echo "== backend: $dir =="
+            (
+              cd "$dir"
+              framework=$(node -p 'String(require("./qa-api.config.json").framework || "node").toLowerCase()') || exit
+              export QA_API_FRAMEWORK="$framework"
+              if [[ -n "$QA_API_SETUP" ]]; then
+                bash -euo pipefail -c "$QA_API_SETUP" || exit
+              else
+                case "$framework" in
+                  node)
+                    if [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then npm ci || exit
+                    elif [[ -f pnpm-lock.yaml ]]; then corepack enable && pnpm install --frozen-lockfile || exit
+                    elif [[ -f yarn.lock ]]; then
+                      corepack enable || exit
+                      version=$(yarn --version) || exit
+                      if [[ "$version" == 1.* ]]; then yarn install --frozen-lockfile || exit
+                      else yarn install --immutable || exit; fi
+                    elif [[ -f package.json ]]; then echo '::error::Set QA_API_SETUP for a workspace or provide a local Node lockfile.'; exit 1; fi ;;
+                  python) echo '::error::Set QA_API_SETUP to install locked Python and coverage dependencies (use isolated environments for multiple services).'; exit 1 ;;
+                  go) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-mod=readonly" ;;
+                  rust) cargo fetch --locked || exit ;;
+                  *) echo "::error::Unsupported qa-api framework: $framework"; exit 1 ;;
+                esac
+              fi
+              node "$GITHUB_WORKSPACE/.opencode/scripts/qa-api.mjs" --dir "$dir"
+            ) || missing=1
+          done
+          echo "ran=$ran" >> "$GITHUB_OUTPUT"
+          exit "$missing"
+      - name: Upload API evidence
+        if: ${{ !cancelled() && steps.api.outputs.ran == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-api-evidence
+          path: .opencode/api-status/*.json
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  g2-build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      # Aggregate commands from the repo root, covering each applicable workspace.
+      G2_BUILD: ""
+      G2_TYPECHECK: ""
+      G2_LINT: ""
+      G2_TEST: ""
+      G2_INSTALL: ""       # frozen install, e.g. npm ci; baseline tooling is not auto-installed
+      G2_AUDIT: ""         # relevant dependency scanner(s), fail on high/critical
+      G2_LOCKED: ""        # newline-separated paths to committed lockfiles
+      G2_DEPENDENCY_INPUTS: "" # additional newline-separated paths to watch for dependency changes
+      G2_ALLOW_EMPTY: "false" # explicit mechanical-check waiver; not an audit waiver
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate check coverage, changed dependencies and tracked lockfiles
+        id: policy
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          manifests=$(git ls-files -- ':(glob)**/package.json' ':(glob)**/requirements*.txt' ':(glob)**/pyproject.toml' ':(glob)**/Pipfile' ':(glob)**/go.mod' ':(glob)**/Cargo.toml' ':(glob)**/pubspec.yaml' ':(glob)**/Gemfile' ':(glob)**/pom.xml' ':(glob)**/*.gradle*' ':(glob)**/*.csproj')
+          if [[ -z "$G2_BUILD$G2_TYPECHECK$G2_LINT$G2_TEST" ]]; then
+            if [[ -n "$manifests" && "$G2_ALLOW_EMPTY" != true ]]; then
+              echo '::error::Project manifests found but no mechanical checks configured. Set applicable G2_BUILD/G2_TYPECHECK/G2_LINT/G2_TEST.'
+              exit 1
+            fi
+            echo '::warning::No mechanical commands configured; no build/typecheck/lint/test coverage from this job.'
+          else
+            for check in G2_BUILD G2_TYPECHECK G2_LINT G2_TEST; do
+              if [[ -z "${!check}" ]]; then echo "::notice::$check not configured; no coverage claimed."; fi
+            done
+          fi
+          locks="$G2_LOCKED"
+          if [[ -z "$locks" ]]; then
+            locks=$(git ls-files -- ':(glob)**/package-lock.json' ':(glob)**/npm-shrinkwrap.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/yarn.lock' ':(glob)**/uv.lock' ':(glob)**/poetry.lock' ':(glob)**/Pipfile.lock' ':(glob)**/go.sum' ':(glob)**/Cargo.lock' ':(glob)**/pubspec.lock' ':(glob)**/Gemfile.lock' ':(glob)**/gradle.lockfile' ':(glob)**/packages.lock.json')
+          fi
+          while IFS= read -r lock; do
+            [[ -z "$lock" ]] && continue
+            if [[ ! -f "$lock" ]] || ! git ls-files --error-unmatch -- ":(literal)$lock" > /dev/null; then
+              echo "::error::Configured lockfile is missing or untracked: $lock"; exit 1
+            fi
+          done <<< "$locks"
+          if [[ -n "$G2_INSTALL" && -z "$locks" ]]; then
+            echo '::error::G2_INSTALL requires tracked frozen input(s); set G2_LOCKED for a custom lockfile.'
+            exit 1
+          fi
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then BASE=$(git merge-base "$BASE" HEAD); fi
+            changes=$(git diff --name-only --no-renames "$BASE" HEAD)
+          else
+            # New refs or unavailable base: audit tracked inputs instead of assuming no changes.
+            changes=$(git ls-files)
+          fi
+          dep_pattern='(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|requirements[^/]*\.txt|pyproject\.toml|uv\.lock|poetry\.lock|Pipfile(\.lock)?|go\.(mod|sum|work|work\.sum)|Cargo\.(toml|lock)|pubspec\.(yaml|lock)|Gemfile(\.lock)?|pom\.xml|[^/]*\.gradle(\.kts)?|gradle\.lockfile|[^/]*\.csproj|packages\.lock\.json)$'
+          dep=false
+          if grep -Eq "$dep_pattern" <<< "$changes"; then dep=true; fi
+          while IFS= read -r lock; do
+            if [[ -n "$lock" ]] && grep -Fxq -- "$lock" <<< "$changes"; then dep=true; fi
+          done <<< "$G2_LOCKED"$'\n'"$G2_DEPENDENCY_INPUTS"
+          if [[ "$dep" == true ]]; then
+            if [[ -z "$locks" || -z "$G2_INSTALL" || -z "$G2_AUDIT" ]]; then
+              echo '::error::Dependency inputs changed: configure frozen G2_INSTALL, lockfile(s), and relevant G2_AUDIT.'
+              exit 1
+            fi
+          else
+            if [[ -z "$G2_INSTALL" ]]; then echo '::notice::No frozen install configured for this diff.'; fi
+            if [[ -z "$G2_AUDIT" ]]; then echo '::notice::Dependency audit not configured and no known dependency input changed.'; fi
+          fi
+          echo "dependency_inputs_changed=$dep" >> "$GITHUB_OUTPUT"
+      - name: Frozen install
+        if: env.G2_INSTALL != ''
+        run: |
+          bash -euo pipefail -c "$G2_INSTALL"
+          if ! git diff --exit-code --; then echo '::error::Install modified tracked files; frozen install must leave checkout unchanged.'; exit 1; fi
+      - name: G2 build
+        if: env.G2_BUILD != ''
+        run: bash -euo pipefail -c "$G2_BUILD"
+      - name: G2 typecheck
+        if: env.G2_TYPECHECK != ''
+        run: bash -euo pipefail -c "$G2_TYPECHECK"
+      - name: G2 lint
+        if: env.G2_LINT != ''
+        run: bash -euo pipefail -c "$G2_LINT"
+      - name: G2 tests
+        if: env.G2_TEST != ''
+        run: bash -euo pipefail -c "$G2_TEST"
+      - name: G2 dependency audit
+        if: ${{ !cancelled() && steps.policy.outcome == 'success' && env.G2_AUDIT != '' }}
+        run: bash -euo pipefail -c "$G2_AUDIT"
+
+  sbom:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    env:
+      SBOM_COMMAND: "" # write CycloneDX JSON to $SBOM_OUTPUT (all relevant dependency roots)
+      SBOM_NOT_APPLICABLE: "false" # explicit only for a dependency-free release, not missing tooling
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate release SBOM (CycloneDX)
+        id: sbom
+        run: |
+          export SBOM_OUTPUT="$RUNNER_TEMP/sbom.json"
+          if [[ -n "$SBOM_COMMAND" && "$SBOM_NOT_APPLICABLE" == true ]]; then
+            echo '::error::SBOM_COMMAND conflicts with SBOM_NOT_APPLICABLE.'; exit 1
+          elif [[ -n "$SBOM_COMMAND" ]]; then
+            bash -euo pipefail -c "$SBOM_COMMAND"
+          elif [[ "$SBOM_NOT_APPLICABLE" == true ]]; then
+            echo '::notice::Release SBOM marked not applicable by project policy; no SBOM generated.'
+            exit 0
+          else
+            # Only unambiguous single-root npm releases get an automatic lockfile inventory.
+            mapfile -t roots < <(git ls-files -- ':(glob)**/package.json' ':(glob)**/pyproject.toml' ':(glob)**/requirements*.txt' ':(glob)**/go.mod' ':(glob)**/Cargo.toml' ':(glob)**/pubspec.yaml' ':(glob)**/yarn.lock' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Gemfile' ':(glob)**/pom.xml' ':(glob)**/*.gradle*' ':(glob)**/*.csproj' ':(glob)**/Pipfile')
+            if [[ "${#roots[@]}" == 1 && "${roots[0]}" == package.json && -f package-lock.json ]]; then
+              echo 'Generating root npm dependency inventory from package-lock.json; not an artifact scan.'
+              npm sbom --sbom-format=cyclonedx --package-lock-only > "$SBOM_OUTPUT"
+            elif [[ "${#roots[@]}" == 0 ]]; then
+              echo '::notice::No supported dependency manifests found. No SBOM generated; configure SBOM_COMMAND for other release stacks.'
+              exit 0
+            else
+              echo '::error::Configure SBOM_COMMAND for this stack/monorepo; root-only npm inventory would not establish release coverage.'
+              exit 1
+            fi
+          fi
+          node -e 'const x = require(process.argv[1]); if (x.bomFormat !== "CycloneDX" || !x.specVersion) throw Error("Expected CycloneDX JSON output");' "$SBOM_OUTPUT"
+          echo 'generated=true' >> "$GITHUB_OUTPUT"
+      - name: Upload release SBOM
+        if: steps.sbom.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom.json
+          if-no-files-found: error
+
+  sop-consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: SOP consistency
+        run: node .opencode/scripts/eval-consistency.mjs

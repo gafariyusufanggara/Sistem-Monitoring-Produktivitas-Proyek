@@ -1,0 +1,16 @@
+{
+  "framework": "python",
+  "test": [".venv\\Scripts\\python.exe", "-m", "pytest"],
+  "coverage": [".venv\\Scripts\\python.exe", "-m", "pytest", "--cov=smp", "--cov-report=term"],
+  "start": [".venv\\Scripts\\python.exe", "-m", "waitress", "--listen=127.0.0.1:${PORT}", "--call", "qa_boot:make_app"],
+  "readyPath": "/health",
+  "coverageMin": 70,
+  "smoke": [
+    { "method": "GET", "path": "/login", "expect": 200 },
+    { "method": "POST", "path": "/login", "body": {}, "expect": 400 },
+    { "method": "GET", "path": "/setup", "expect": 404 },
+    { "method": "GET", "path": "/catalog", "expect": 200 },
+    { "method": "GET", "path": "/calendar", "expect": 200 },
+    { "method": "GET", "path": "/planning", "expect": 200 }
+  ]
+}
