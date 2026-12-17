@@ -159,7 +159,15 @@ def test_calendar_year_switch_is_progressive(client: FlaskClient) -> None:
     """Ganti tahun tanpa reload: filter tetap formulir GET, penukar dimuat."""
     html = client.get("/calendar").get_data(as_text=True)
     assert "data-year-select" in html
-    assert "this.form.requestSubmit()" in html
+    assert '<noscript><button' in html
+    assert 'aria-describedby="calendarYearHelp"' in html
+    assert 'id="calendarApplyYear"' not in html
+    assert 'onchange=' not in html
+    legend = re.search(r'<ul class="work-calendar-legend"[^>]*>(.*?)</ul>', html, re.DOTALL)
+    assert legend is not None
+    assert legend[1].count(">L</span>") == 1
+    assert ">L</span><span>Hari libur" in legend[1]
+    assert 'scope="col"' in html
     assert "js/calendar.js" in html
     assert "js/swapper.js" in html
 
@@ -206,15 +214,22 @@ def test_holiday_description_is_required(app: Flask, client: FlaskClient) -> Non
 def test_calendar_lists_year_holidays(client: FlaskClient) -> None:
     assert _post_holiday(client, "2026-08-17", "Hari Kemerdekaan RI").status_code == 302
     html = client.get("/calendar?year=2026").get_data(as_text=True)
-    assert "Hari libur nasional 2026" in html
+    assert "Hari libur 2026" in html
+    assert 'data-holiday-list-delete' in html
+    assert 'aria-label="Hapus Hari Kemerdekaan RI, 17 Agustus 2026"' in html
+    assert 'data-delete-url="/calendar/holidays/2026-08-17/delete"' in html
+    assert re.search(r'data-date="2026-08-17"[^>]*>(?:(?!</button>).)*>L</small>', html, re.DOTALL)
+    assert '>H</small>' not in html
+    assert "libur nasional" not in html.lower()
+    assert 'data-holiday-list-delete' not in client.get("/calendar?year=2025").get_data(as_text=True)
     assert 'datetime="2026-08-17"' in html
     assert "17 Agustus" in html
 
 
 def test_calendar_holiday_list_empty_state(client: FlaskClient) -> None:
     html = client.get("/calendar?year=2025").get_data(as_text=True)
-    assert "Hari libur nasional 2025" in html
-    assert "Belum ada yang tercatat." in html
+    assert "Hari libur 2025" in html
+    assert "Belum ada hari libur yang dicatat." in html
 
 
 def test_toggle_saturday(app: Flask, client: FlaskClient) -> None:
@@ -235,6 +250,47 @@ def test_toggle_saturday(app: Flask, client: FlaskClient) -> None:
     )
     assert resp.status_code == 302
     assert _rows(app) == []
+
+
+def test_saturday_confirmation_sets_explicit_state(app: Flask, client: FlaskClient) -> None:
+    day = "2026-01-03"
+    for off in ("1", "1", "0", "0"):
+        response = client.post(
+            f"/calendar/saturdays/{day}",
+            data={"csrf_token": _token(client), "year": "2026", "off": off},
+        )
+        assert response.status_code == 302
+        assert [row.day_type for row in _rows(app)] == (
+            [INACTIVE_SATURDAY] if off == "1" else []
+        )
+
+
+def test_invalid_holiday_date_shows_both_field_errors(client: FlaskClient) -> None:
+    response = _post_holiday(client, "", " ")
+    assert response.status_code == 400
+    html = response.get_data(as_text=True)
+    assert "Pilih tanggal libur yang valid." in html
+    assert "Masukkan nama hari libur." in html
+
+
+def test_holiday_description_edit_does_not_recalculate(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    day = "2026-08-17"
+    assert _post_holiday(client, day).status_code == 302
+
+    def unexpected_recalculation(_: Session) -> None:
+        pytest.fail("Mengganti nama tidak mengubah jadwal")
+
+    monkeypatch.setattr("smp.services.calendar._recalculate", unexpected_recalculation)
+    response = client.post(
+        f"/calendar/holidays/{day}",
+        data={"csrf_token": _token(client), "year": "2026", "date": day,
+              "description": "Nama baru"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "Nama baru" in response.get_data(as_text=True)
 
 
 def test_toggle_non_saturday_is_rejected(app: Flask, client: FlaskClient) -> None:
@@ -287,6 +343,26 @@ def test_locked_baseline_blocks_calendar_changes(
     assert _rows(app) == []
     html = client.get("/calendar").get_data(as_text=True)
     assert "Baseline terkunci" in html
+
+
+def test_locked_baseline_hides_list_delete_and_rejects_post(
+    app: Flask, client: FlaskClient
+) -> None:
+    assert _post_holiday(client, "2026-08-17").status_code == 302
+    token = _token(client)
+    with Session(app.extensions["smp_engine"]) as s:
+        settings = s.get(ProjectSettings, 1)
+        assert settings is not None
+        settings.is_baseline_locked = 1
+        s.commit()
+    html = client.get("/calendar?year=2026").get_data(as_text=True)
+    assert 'datetime="2026-08-17"' in html
+    assert 'data-holiday-list-delete' not in html
+    response = client.post(
+        "/calendar/holidays/2026-08-17/delete", data={"csrf_token": token, "year": "2026"}
+    )
+    assert response.status_code == 409
+    assert len(_rows(app)) == 1
 
 
 def test_update_holiday(app: Flask, client: FlaskClient) -> None:

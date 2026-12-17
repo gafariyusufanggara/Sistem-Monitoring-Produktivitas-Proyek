@@ -56,7 +56,7 @@ Penyusunan baseline end-to-end dalam satu sesi kerja. Alur rinci per tugas ada d
 | 2 | Login (`/login`) | Masukkan Email + Kata Sandi | Tombol **Masuk** | kredensial |
 | 3 | Tim & Item Pekerjaan (`/catalog`) | Tambah Tim (kode, nama, jumlah orang, tugas utama, status); tambah Jenis Item (nama, satuan) | Segmented tab + tombol **Tambah** → modal **Simpan** | `teams.*`, `work_item_types.*` |
 | 4 | Kalender Kerja (`/calendar`) | (opsional) liburkan Sabtu tertentu; tambah Libur Nasional | Klik tanggal → modal konfirmasi | `project_calendar_exceptions.*` |
-| 5 | Area & Pekerjaan (`/planning`) | Tambah Area → Cakupan (nomor urut) → Item (jenis, Qty Target, Terpasang S/D, Rencana Produksi, tim) | Tombol **Tambah** / menu kebab → modal **Simpan** | `facility_areas`, `scopes`, `scope_work_items`, `work_item_team_assignments` |
+| 5 | Area & Pekerjaan (`/planning`) | Tambah Area → Cakupan (nama) → Item (jenis, Qty Target, Terpasang S/D, Rencana Produksi, tim, tanggal mulai) | Tombol **Tambah** / menu kebab → modal **Simpan** | `facility_areas`, `scopes`, `scope_work_items`, `work_item_team_assignments` |
 | 6 | Dashboard (`/`) | Periksa total bobot & estimasi selesai | — (baca) | bobot `100,00%`, estimasi selesai, ringkasan per area |
 | 7 | Dashboard (`/`) | Kunci baseline | Tombol **Kunci Baseline** | `project_settings.is_baseline_locked = 1` |
 | 8 | Rencana Progress (`/progress`) | Baca Kurva-S & matriks periode | Pilihan granularitas Harian/Mingguan/Bulanan | Kurva-S, matriks output, bobot periode/kumulatif |
@@ -69,7 +69,7 @@ Penyusunan baseline end-to-end dalam satu sesi kerja. Alur rinci per tugas ada d
 - Saat aplikasi dibuka: tabel `users` kosong → `/setup`; ada pengguna tetapi tanpa session → `/login`; sudah login → halaman tujuan.
 - Saat menyimpan perubahan apa pun: baseline **terkunci** → ditolak (toast peringatan; HTTP 409 di server), tetap di halaman; **Draft** → simpan + hitung ulang penuh.
 - Saat menyimpan Item: `Sisa Qty = 0` → boleh tanpa tim, status **Selesai (Pre-System)**, Tgl. Mulai = Estimasi Tgl. Selesai (PRD D6, §8.2); `Sisa Qty > 0` tanpa tim aktif → validasi gagal; item bermasalah (tim Non-Aktif masih teralokasi, delta D10) → item tersimpan tetapi **ditandai error** dan tidak dijadwalkan.
-- Saat menggeser/menghapus Cakupan: nomor urut dirapatkan `1..n`, estafet item sejenis di area itu dihitung ulang.
+- Cakupan tidak punya nomor urut manual: daftar diurutkan menurut tanggal mulai hasil jadwal; menghapus cakupan langsung menghitung ulang jadwal.
 - Saat `Terpasang S/D > 0`: titik awal Kurva-S = **Bobot Terpasang** (PRD §8.1); bila `0`, kurva mulai dari `0,00%`.
 - Saat menghapus entitas yang masih dipakai (tim teralokasi; jenis item dipakai tim atau item): ditolak dengan alasan, atau minta lepaskan alokasi lebih dulu.
 - Saat `E(total) = 0` (belum ada item): semua bobot `0,00%`, tidak ada galat.
@@ -118,7 +118,7 @@ Penyusunan baseline end-to-end dalam satu sesi kerja. Alur rinci per tugas ada d
 | Tambah/ubah Jenis Item | `work_item_types` | `work_item_types(name, default_uom)`; `code` sistem | `name` unik; satuan wajib |
 | Kalender (Sabtu/libur) | `project_calendar_exceptions` | `(calendar_date, day_type, description)` | Minggu tidak dapat diubah; `INACTIVE_SATURDAY` hanya untuk Sabtu |
 | Tambah/ubah Area | `facility_areas` | `facility_areas(name, description)`; `code` sistem | nama wajib; kode berurutan `AREA-01` |
-| Tambah/ubah Cakupan | `scopes` | `scopes(name, sequence_order)`; `code` sistem | nomor urut unik per area, rapat `1..n` |
+| Tambah/ubah Cakupan | `scopes` | `scopes(name)`; `code` sistem | nama wajib; urutan internal otomatis |
 | Tambah/ubah Item (manual override tanggal mulai: centang lalu isi Tgl. Mulai; PRD AC4) | `work_item_types`, `teams` (aktif) | `scope_work_items(qty_target, installed_to_date, daily_plan_per_team, planned_start_date, is_start_date_overridden)`; `work_item_team_assignments` | `qty_target > 0`; `0 ≤ terpasang ≤ qty_target`; `daily_plan_per_team > 0`; `Sisa Qty > 0` → ≥ 1 tim aktif |
 | Pratinjau Item (live) | hasil mesin via endpoint pratinjau (TRD FR11) | — (read-only) | angka pratinjau = hasil mesin setelah simpan |
 | Dashboard (baca) | `scope_work_items` (hasil), `project_settings` | — (kecuali **Salin Backup**, **Kunci/Buka Kunci**) | total bobot `100,00%`; MH tidak ditampilkan |

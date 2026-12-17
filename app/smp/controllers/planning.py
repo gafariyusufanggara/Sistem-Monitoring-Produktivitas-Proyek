@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from flask import (
     Blueprint,
@@ -25,7 +26,6 @@ from smp.services.planning import (
     delete_item,
     delete_scope,
     is_locked,
-    move_scope,
     planning_view,
     preview_item,
     save_area,
@@ -53,7 +53,7 @@ def _context(
     area_id: int | None,
     modal: str = "",
     editing_id: int | None = None,
-    form: dict[str, str] | None = None,
+    form: Mapping[str, object] | None = None,
     errors: dict[str, str] | None = None,
     toast: str = "",
     toast_kind: str = "warning",
@@ -82,7 +82,6 @@ def _context(
             ],
             "scopeUpdateBase": url_for("planning.update_scope", scope_id=0),
             "scopeDeleteBase": url_for("planning.remove_scope", scope_id=0),
-            "scopeMoveBase": url_for("planning.move_scope_route", scope_id=0),
             "scopeCreateUrl": url_for("planning.create_scope"),
             "itemUpdateBase": url_for("planning.update_item", item_id=0),
             "itemDeleteBase": url_for("planning.remove_item", item_id=0),
@@ -108,14 +107,34 @@ def _context(
                     "qty": item.qty_target,
                     "installed": item.installed,
                     "daily": item.daily_plan,
+                    "teamDaily": {
+                        str(tid): rate for tid, rate in item.team_overrides.items()
+                    },
                     "teamIds": item.team_ids,
-                    "overridden": item.origin == "manual",
-                    "start": item.start.isoformat() if item.start else "",
+                    "teamWindows": {
+                        str(tid): {
+                            "start": start.isoformat() if start else "",
+                            "end": end.isoformat() if end else "",
+                        }
+                        for tid, (start, end) in item.team_windows.items()
+                    },
+                    "start": (
+                        item.planned_start.isoformat() if item.planned_start else ""
+                    ),
                 }
                 for scope in view.scopes
                 for item in scope.items
             },
         },
+        "conflicts": view.conflicts,
+        "conflicting_item_ids": {
+            item_id
+            for conflict in view.conflicts
+            for item_id in (conflict.item_a_id, conflict.item_b_id)
+        },
+        "default_start": (
+            view.default_start.isoformat() if view.default_start else ""
+        ),
         "modal": modal,
         "editing_id": editing_id,
         "form": form or {},
@@ -243,7 +262,6 @@ def remove_area(area_id: int):
 def _scope_payload() -> dict[str, str]:
     return {
         "name": request.form.get("name", "").strip(),
-        "sequence": request.form.get("sequence", "1").strip(),
         "area_id": request.form.get("area_id", "").strip(),
     }
 
@@ -258,17 +276,11 @@ def create_scope():
         area_id = int(payload["area_id"])
     except (TypeError, ValueError):
         pass
-    try:
-        sequence = int(payload["sequence"])
-    except (TypeError, ValueError):
-        sequence = 1
     if area_id is None:
         abort(404)
     with Session(engine()) as s:
         try:
-            save_scope(
-                s, scope_id=None, area_id=area_id, name=payload["name"], sequence=sequence
-            )
+            save_scope(s, scope_id=None, area_id=area_id, name=payload["name"])
         except PlanningLockedError:
             return (
                 render_template(
@@ -303,17 +315,11 @@ def update_scope(scope_id: int):
         area_id = int(payload["area_id"])
     except (TypeError, ValueError):
         pass
-    try:
-        sequence = int(payload["sequence"])
-    except (TypeError, ValueError):
-        sequence = 1
     if area_id is None:
         abort(404)
     with Session(engine()) as s:
         try:
-            save_scope(
-                s, scope_id=scope_id, area_id=area_id, name=payload["name"], sequence=sequence
-            )
+            save_scope(s, scope_id=scope_id, area_id=area_id, name=payload["name"])
         except PlanningLockedError:
             return (
                 render_template(
@@ -361,38 +367,13 @@ def remove_scope(scope_id: int):
             )
         except LookupError:
             abort(404)
-    flash("Cakupan dihapus dan urutan estafet diperbarui.", "success")
-    return _area_redirect(area_id)
-
-
-@bp.post("/planning/scopes/<int:scope_id>/move")
-@login_required
-def move_scope_route(scope_id: int):
-    verify_csrf()
-    area_id = _request_area_id()
-    try:
-        direction = int(request.form.get("direction", "0"))
-    except (TypeError, ValueError):
-        direction = 0
-    with Session(engine()) as s:
-        try:
-            move_scope(s, scope_id, direction)
-        except PlanningLockedError:
-            return (
-                render_template(
-                    "main/planning.html",
-                    **_context(s, area_id=area_id, toast=LOCKED_MESSAGE),
-                ),
-                409,
-            )
-        except LookupError:
-            abort(404)
-    flash("Urutan estafet cakupan diperbarui.", "success")
+    flash("Cakupan dihapus.", "success")
     return _area_redirect(area_id)
 
 
 # --- Item ------------------------------------------------------------------
 def _item_payload() -> dict[str, object]:
+    team_ids = _team_ids(request.form.getlist("team_ids"))
     return {
         "scope_id": request.form.get("scope_id", "").strip(),
         "area_id": request.form.get("area_id", "").strip(),
@@ -400,21 +381,48 @@ def _item_payload() -> dict[str, object]:
         "qty": request.form.get("qty_target", "").strip(),
         "installed": request.form.get("installed_to_date", "").strip(),
         "daily": request.form.get("daily_plan_per_team", "").strip(),
+        "team_daily": {
+            tid: request.form.get(f"team_daily_plan_{tid}", "").strip()
+            for tid in team_ids
+        },
         "teams": request.form.getlist("team_ids"),
-        "overridden": request.form.get("is_overridden") in {"1", "on", "true"},
-        "start": request.form.get("planned_start_date", "").strip(),
+        "start": _submitted_item_start(),
     }
 
 
+def _submitted_item_start() -> str:
+    if request.form.get("schedule_by_team") == "1":
+        return "" if request.form.getlist("team_ids") else request.form.get("completed_start", "").strip()
+    return request.form.get("planned_start_date", "").strip()
+
+
 def _team_ids(raw: object) -> list[int]:
-    ids: list[int] = []
+    ids: dict[int, None] = {}
     values = raw if isinstance(raw, list) else []
     for value in values:
         try:
-            ids.append(int(value))
+            ids[int(value)] = None
         except (TypeError, ValueError):
             continue
-    return ids
+    return list(ids)
+
+
+def _team_daily(payload: dict[str, object]) -> dict[int, str]:
+    raw = payload.get("team_daily")
+    if not isinstance(raw, dict):
+        return {}
+    return {int(tid): str(value) for tid, value in raw.items()}
+
+
+def _team_windows(team_ids: list[int]) -> dict[int, tuple[str | None, str | None]]:
+    return {
+        tid: (
+            request.form[f"team_start_{tid}"].strip() if f"team_start_{tid}" in request.form else None,
+            request.form[f"team_end_{tid}"].strip() if f"team_end_{tid}" in request.form else None,
+        )
+        for tid in team_ids
+        if f"team_start_{tid}" in request.form or f"team_end_{tid}" in request.form
+    }
 
 
 @bp.post("/planning/items")
@@ -422,6 +430,8 @@ def _team_ids(raw: object) -> list[int]:
 def create_item():
     verify_csrf()
     payload = _item_payload()
+    team_ids = _team_ids(payload["teams"])
+    team_windows = _team_windows(team_ids)
     area_id = _request_area_id()
     try:
         area_id = int(str(payload["area_id"]))
@@ -439,9 +449,11 @@ def create_item():
                 qty_target=str(payload["qty"]),
                 installed_to_date=str(payload["installed"]),
                 daily_plan_per_team=str(payload["daily"]),
-                team_ids=_team_ids(payload["teams"]),
-                is_overridden=bool(payload["overridden"]),
+                team_ids=team_ids,
                 planned_start_date=str(payload["start"]),
+                team_daily_plans=_team_daily(payload),
+                team_windows=team_windows,
+                schedule_by_team=request.form.get("schedule_by_team") == "1",
             )
         except PlanningLockedError:
             return (
@@ -461,7 +473,7 @@ def create_item():
                         s,
                         area_id=area_id,
                         modal="item",
-                        form=_form_strings(payload),
+                        form=_form_strings(payload, team_windows),
                         errors=exc.errors,
                     ),
                 ),
@@ -476,6 +488,8 @@ def create_item():
 def update_item(item_id: int):
     verify_csrf()
     payload = _item_payload()
+    team_ids = _team_ids(payload["teams"])
+    team_windows = _team_windows(team_ids)
     area_id = _request_area_id()
     try:
         area_id = int(str(payload["area_id"]))
@@ -493,9 +507,11 @@ def update_item(item_id: int):
                 qty_target=str(payload["qty"]),
                 installed_to_date=str(payload["installed"]),
                 daily_plan_per_team=str(payload["daily"]),
-                team_ids=_team_ids(payload["teams"]),
-                is_overridden=bool(payload["overridden"]),
+                team_ids=team_ids,
                 planned_start_date=str(payload["start"]),
+                team_daily_plans=_team_daily(payload),
+                team_windows=team_windows,
+                schedule_by_team=request.form.get("schedule_by_team") == "1",
             )
         except PlanningLockedError:
             return (
@@ -516,7 +532,7 @@ def update_item(item_id: int):
                         area_id=area_id,
                         modal="item",
                         editing_id=item_id,
-                        form=_form_strings(payload),
+                        form=_form_strings(payload, team_windows),
                         errors=exc.errors,
                     ),
                 ),
@@ -548,15 +564,19 @@ def remove_item(item_id: int):
     return _area_redirect(area_id)
 
 
-def _form_strings(payload: dict[str, object]) -> dict[str, str]:
+def _form_strings(
+    payload: dict[str, object], team_windows: dict[int, tuple[str | None, str | None]]
+) -> dict[str, object]:
     return {
+        "team_windows": team_windows,
         "scope_id": str(payload["scope_id"]),
         "area_id": str(payload["area_id"]),
         "type_id": str(payload["type_id"]),
         "qty_target": str(payload["qty"]),
         "installed_to_date": str(payload["installed"]),
-        "daily_plan_per_team": str(payload["daily"]),
-        "is_overridden": "1" if payload["overridden"] else "",
+        "team_daily": {
+            str(tid): value for tid, value in _team_daily(payload).items()
+        },
         "planned_start_date": str(payload["start"]),
         "team_ids": ",".join(str(t) for t in _team_ids(payload["teams"])),
     }
@@ -577,6 +597,7 @@ def preview():
             item_id = int(item_id_raw) if item_id_raw else None
         except (TypeError, ValueError):
             item_id = None
+        team_ids = _team_ids(request.form.getlist("team_ids"))
         data = preview_item(
             s,
             item_id=item_id,
@@ -585,9 +606,14 @@ def preview():
             qty_target=request.form.get("qty_target", ""),
             installed_to_date=request.form.get("installed_to_date", ""),
             daily_plan_per_team=request.form.get("daily_plan_per_team", ""),
-            team_ids=_team_ids(request.form.getlist("team_ids")),
-            is_overridden=request.form.get("is_overridden") in {"1", "on", "true"},
-            planned_start_date=request.form.get("planned_start_date", "").strip(),
+            team_ids=team_ids,
+            planned_start_date=_submitted_item_start(),
+            team_daily_plans={
+                tid: request.form.get(f"team_daily_plan_{tid}", "").strip()
+                for tid in team_ids
+            },
+            team_windows=_team_windows(team_ids),
+            schedule_by_team=request.form.get("schedule_by_team") == "1",
         )
     return jsonify({"ok": True, "preview": data})
 

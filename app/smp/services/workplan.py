@@ -7,7 +7,7 @@ Effort/MH tidak pernah ditampilkan (FR16).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
@@ -24,7 +24,7 @@ from smp.models import (
     WorkItemType,
 )
 from smp.services.calendar import is_working_day
-from smp.services.planning import format_scaled
+from smp.services.planning import TeamConflict, format_scaled, team_conflicts
 
 VIEWS = ("FLOW", "GANTT")
 _MONTHS_SHORT = (
@@ -54,6 +54,23 @@ class Stat:
 
 
 @dataclass(frozen=True)
+class Allocation:
+    start: date
+    end: date
+    days: int
+    qty: int
+
+
+@dataclass(frozen=True)
+class Shortfall:
+    area: str
+    scope: str
+    item: str
+    volume: str
+    last_day: date | None
+
+
+@dataclass(frozen=True)
 class Task:
     id: int
     scope_name: str
@@ -70,8 +87,10 @@ class Task:
     capacity: int
     team_ids: tuple[int, ...]
     team_names: str
-    chained: bool
     cross: bool
+    allocations: dict[int, Allocation]
+    unallocated: int
+    finish: date | None
 
 
 @dataclass(frozen=True)
@@ -115,6 +134,7 @@ class OverlapRow:
 @dataclass(frozen=True)
 class AssignmentRow:
     item_id: int
+    team_id: int
     team_name: str
     headcount: int
     cross: bool
@@ -123,7 +143,7 @@ class AssignmentRow:
     uom: str
     period: str
     duration: int
-    target: str
+    volume: str
 
 
 @dataclass(frozen=True)
@@ -139,6 +159,7 @@ class WorkPlanView:
     idle: list[IdleRow]
     overlaps: list[OverlapRow]
     rows: list[AssignmentRow]
+    shortfalls: list[Shortfall]
     has_data: bool
     chart_data: dict[str, object] = field(default_factory=dict)
 
@@ -172,49 +193,73 @@ def _exceptions(s: Session) -> dict[date, str]:
 
 def _tasks(
     s: Session, area_id: int | None
-) -> tuple[list[Task], list[AreaOption], dict[int, Team], int | None]:
+) -> tuple[list[Task], list[AreaOption], dict[int, Team], int | None, list[Shortfall]]:
     areas = list(s.scalars(select(FacilityArea).order_by(FacilityArea.id)))
     if area_id is not None and not any(a.id == area_id for a in areas):
         area_id = None
     scopes = {scope.id: scope for scope in s.scalars(select(Scope))}
     types = {t.id: t for t in s.scalars(select(WorkItemType))}
     teams = {t.id: t for t in s.scalars(select(Team))}
-    assigned: dict[int, list[int]] = {}
+    assigned: dict[int, list[tuple[int, int | None]]] = {}
     for row in s.scalars(
         select(WorkItemTeamAssignment).order_by(WorkItemTeamAssignment.id)
     ):
-        assigned.setdefault(row.scope_work_item_id, []).append(row.team_id)
-    dates = {
-        item_id: (start, end)
-        for item_id, start, end in s.execute(
-            select(
-                DailyPlanBucket.scope_work_item_id,
-                func.min(DailyPlanBucket.plan_date),
-                func.max(DailyPlanBucket.plan_date),
-            ).group_by(DailyPlanBucket.scope_work_item_id)
-        ).all()
-    }
+        assigned.setdefault(row.scope_work_item_id, []).append(
+            (row.team_id, row.daily_plan)
+        )
+    bucket, item_model = DailyPlanBucket, ScopeWorkItem
+    stats = (
+        select(
+            bucket.scope_work_item_id, bucket.team_id,
+            func.min(bucket.plan_date), func.max(bucket.plan_date),
+            func.count(bucket.plan_date), func.sum(bucket.planned_qty),
+        )
+        .join(item_model, item_model.id == bucket.scope_work_item_id)
+        .where(bucket.planned_qty > 0, item_model.remaining_qty > 0)
+        .group_by(bucket.scope_work_item_id, bucket.team_id)
+    )
+    items = select(item_model).where(item_model.remaining_qty > 0)
+    if area_id is not None:
+        in_area = select(Scope.id).where(Scope.facility_area_id == area_id)
+        stats = stats.where(item_model.scope_id.in_(in_area))
+        items = items.where(item_model.scope_id.in_(in_area))
+    by_item: dict[int, dict[int, Allocation]] = {}
+    for item_id, tid, start, end, days, qty in s.execute(stats):
+        by_item.setdefault(item_id, {})[tid] = Allocation(start, end, days, qty)
 
     tasks: list[Task] = []
-    for item in s.scalars(select(ScopeWorkItem)):
-        if item.remaining_qty <= 0:
-            continue
-        span = dates.get(item.id)
-        if span is None:
-            continue
+    shortfalls: list[Shortfall] = []
+    area_names = {a.id: a.name for a in areas}
+    for item in s.scalars(items.order_by(item_model.id)):
         scope = scopes.get(item.scope_id)
         if scope is None:
             continue
-        if area_id is not None and scope.facility_area_id != area_id:
+        wtype = types.get(item.work_item_type_id)
+        type_name = wtype.name if wtype else "?"
+        uom = wtype.default_uom if wtype else ""
+        name = area_names.get(scope.facility_area_id, "?")
+        allocations = by_item.get(item.id, {})
+        unallocated = max(0, item.remaining_qty - sum(a.qty for a in allocations.values()))
+        if unallocated:
+            shortfalls.append(Shortfall(
+                name, scope.name, type_name, f"{format_scaled(unallocated)} {uom}".strip(),
+                max((a.end for a in allocations.values()), default=None),
+            ))
+        if not allocations:
             continue
-        team_ids = tuple(tid for tid in assigned.get(item.id, []) if tid in teams)
+        pairs = [
+            (tid, rate)
+            for tid, rate in assigned.get(item.id, [])
+            if tid in teams and tid in allocations
+        ]
+        team_ids = tuple(tid for tid, _ in pairs)
         if not team_ids:
             continue
-        wtype = types.get(item.work_item_type_id)
-        start, end = span
-        capacity = len(team_ids) * item.daily_plan_per_team
-        chained = (
-            not item.is_start_date_overridden and start > item.planned_start_date
+        start = min(a.start for a in allocations.values())
+        end = max(a.end for a in allocations.values())
+        capacity = sum(
+            rate if rate is not None else item.daily_plan_per_team
+            for _, rate in pairs
         )
         teams_here = [teams[tid] for tid in team_ids]
         tasks.append(
@@ -223,12 +268,10 @@ def _tasks(
                 scope_name=scope.name,
                 scope_code=scope.code,
                 type_id=item.work_item_type_id,
-                type_name=wtype.name if wtype else "?",
+                type_name=type_name,
                 area_id=scope.facility_area_id,
-                area_name=next(
-                    (a.name for a in areas if a.id == scope.facility_area_id), "?"
-                ),
-                uom=wtype.default_uom if wtype else "",
+                area_name=name,
+                uom=uom,
                 start=start,
                 end=end,
                 duration=item.duration_workdays,
@@ -236,7 +279,9 @@ def _tasks(
                 capacity=capacity,
                 team_ids=team_ids,
                 team_names="+".join(t.name for t in teams_here),
-                chained=chained,
+                allocations=allocations,
+                unallocated=unallocated,
+                finish=item.estimated_end_date if not unallocated else None,
                 cross=any(
                     t.primary_work_item_type_id != item.work_item_type_id
                     for t in teams_here
@@ -249,6 +294,15 @@ def _tasks(
         [AreaOption(id=a.id, name=a.name) for a in areas],
         teams,
         area_id,
+        shortfalls,
+    )
+
+
+def _for_team(task: Task, team: Team) -> Task:
+    allocation = task.allocations[team.id]
+    return replace(
+        task, start=allocation.start, end=allocation.end, duration=allocation.days,
+        team_names=team.name, cross=team.primary_work_item_type_id != task.type_id,
     )
 
 
@@ -259,7 +313,7 @@ def _idle_gaps(
     by_team: dict[int, list[Task]] = {}
     for task in tasks:
         for team_id in task.team_ids:
-            by_team.setdefault(team_id, []).append(task)
+            by_team.setdefault(team_id, []).append(_for_team(task, teams[team_id]))
 
     rows: list[tuple[IdleRow, int, int, int, int]] = []
     for team_id, team in teams.items():
@@ -307,33 +361,19 @@ def _idle_gaps(
     return rows
 
 
-def _overlaps(tasks: list[Task], teams: dict[int, Team]) -> list[OverlapRow]:
+def _overlaps(conflicts: list[TeamConflict]) -> list[OverlapRow]:
     rows: list[OverlapRow] = []
-    by_team: dict[int, list[Task]] = {}
-    for task in tasks:
-        for team_id in task.team_ids:
-            by_team.setdefault(team_id, []).append(task)
-    for team_id, team_tasks in by_team.items():
-        team = teams.get(team_id)
-        if team is None:
-            continue
-        ordered = sorted(team_tasks, key=lambda t: (t.start, t.end))
-        for index, first in enumerate(ordered):
-            for second in ordered[index + 1 :]:
-                if first.start <= second.end and second.start <= first.end:
-                    rows.append(
-                        OverlapRow(
-                            team_name=team.name,
-                            a_text=(
-                                f"{first.scope_name} ({first.type_name}, "
-                                f"{_fmt_short(first.start)}–{_fmt_short(first.end)})"
-                            ),
-                            b_text=(
-                                f"{second.scope_name} ({second.type_name}, "
-                                f"{_fmt_short(second.start)}–{_fmt_short(second.end)})"
-                            ),
-                        )
-                    )
+    for conflict in conflicts:
+        period = _range(conflict.start, conflict.end)
+        if conflict.days > 1:
+            period = f"{conflict.days} hari dalam {period}"
+        rows.append(
+            OverlapRow(
+                team_name=conflict.team_name,
+                a_text=conflict.item_a,
+                b_text=f"{conflict.item_b} — {period}",
+            )
+        )
     return rows
 
 
@@ -353,7 +393,7 @@ def _lanes(
     by_team: dict[int, list[Task]] = {}
     for task in tasks:
         for team_id in task.team_ids:
-            by_team.setdefault(team_id, []).append(task)
+            by_team.setdefault(team_id, []).append(_for_team(task, teams[team_id]))
 
     lanes: list[Lane] = []
     for team_id, team in teams.items():
@@ -389,11 +429,30 @@ def _chart_data(
     tasks: list[Task],
     teams: dict[int, Team],
     exceptions: dict[date, str],
+    *,
+    gantt: bool,
+    team_id: int | None,
+    conflicts: list[TeamConflict],
 ) -> dict[str, object]:
-    if not tasks:
+    chart_rows = [(task, None) for task in tasks]
+    conflict_dates: dict[tuple[int, int], list[str]] = {}
+    if gantt:
+        by_assignment: dict[tuple[int, int], set[date]] = {}
+        for conflict in conflicts:
+            for item_id in (conflict.item_a_id, conflict.item_b_id):
+                by_assignment.setdefault((item_id, conflict.team_id), set()).update(conflict.dates)
+        conflict_dates = {
+            key: [day.isoformat() for day in sorted(days)] for key, days in by_assignment.items()
+        }
+        chart_rows = sorted(
+            ((_for_team(task, teams[tid]), tid) for task in tasks for tid in task.team_ids
+             if team_id is None or tid == team_id),
+            key=lambda row: (row[1], row[0].start, row[0].end, row[0].id),
+        )
+    if not chart_rows:
         return {}
-    first = min(task.start for task in tasks) - timedelta(days=7)
-    last = max(task.end for task in tasks) + timedelta(days=7)
+    first = min(task.start for task, _ in chart_rows) - timedelta(days=7)
+    last = max(task.end for task, _ in chart_rows) + timedelta(days=7)
     off: list[str] = []
     cursor = first
     while cursor <= last:
@@ -406,6 +465,10 @@ def _chart_data(
             {
                 "name": teams[tid].name,
                 "headcount": teams[tid].headcount,
+                "teamId": tid,
+                "period": _range(task.allocations[tid].start, task.allocations[tid].end),
+                "days": task.allocations[tid].days,
+                "qty": format_scaled(task.allocations[tid].qty),
                 "cross": teams[tid].primary_work_item_type_id != task.type_id,
             }
             for tid in task.team_ids
@@ -416,6 +479,12 @@ def _chart_data(
         "items": [
             {
                 "id": task.id,
+                **({
+                    "teamId": tid,
+                    "rowKey": f"{task.id}:{tid}",
+                    "allocated": format_scaled(task.allocations[tid].qty),
+                    "conflictDates": conflict_dates.get((task.id, tid), []),
+                } if tid is not None else {}),
                 "scope": task.scope_name,
                 "scopeCode": task.scope_code,
                 "type": task.type_name,
@@ -426,14 +495,15 @@ def _chart_data(
                 "endLabel": _fmt_day(task.end),
                 "duration": task.duration,
                 "remaining": format_scaled(task.remaining),
+                "unallocated": format_scaled(task.unallocated),
+                "finishLabel": _fmt_day(task.finish) if task.finish else None,
                 "capacity": format_scaled(task.capacity),
                 "uom": task.uom,
                 "teamNames": task.team_names,
                 "teams": per_team(task),
-                "chained": task.chained,
                 "cross": task.cross,
             }
-            for task in tasks
+            for task, tid in chart_rows
         ],
         "off": off,
         "today": date.today().isoformat(),
@@ -448,7 +518,7 @@ def workplan_view(
     view: str = "FLOW",
 ) -> WorkPlanView:
     view = view if view in VIEWS else "FLOW"
-    tasks, areas, teams, area_id = _tasks(s, area_id)
+    tasks, areas, teams, area_id, shortfalls = _tasks(s, area_id)
     area_name = next((a.name for a in areas if a.id == area_id), None)
 
     exceptions = _exceptions(s)
@@ -465,7 +535,8 @@ def workplan_view(
 
     gaps = _idle_gaps(tasks, teams, exceptions)
     idle = [row for row, *_ in gaps]
-    overlaps = _overlaps(tasks, teams)
+    conflicts = team_conflicts(s, area_id)
+    overlaps = _overlaps(conflicts)
     lanes = _lanes(tasks, teams, gaps)
     if team_id is not None:
         lanes = [lane for lane in lanes if lane.team_id == team_id]
@@ -479,15 +550,16 @@ def workplan_view(
             rows.append(
                 AssignmentRow(
                     item_id=task.id,
+                    team_id=tid,
                     team_name=team.name,
                     headcount=team.headcount,
                     cross=team.primary_work_item_type_id != task.type_id,
                     scope_name=task.scope_name,
                     type_name=task.type_name,
                     uom=task.uom,
-                    period=f"{_fmt_short(task.start)} – {_fmt_day(task.end)}",
-                    duration=task.duration,
-                    target=format_scaled(task.remaining // len(task.team_ids)),
+                    period=_range(task.allocations[tid].start, task.allocations[tid].end),
+                    duration=task.allocations[tid].days,
+                    volume=format_scaled(task.allocations[tid].qty),
                 )
             )
 
@@ -525,10 +597,9 @@ def workplan_view(
         ),
     ]
 
-    chart_tasks = tasks
-    if view == "GANTT" and team_id is not None:
-        chart_tasks = [t for t in tasks if team_id in t.team_ids]
-    chart_data = _chart_data(chart_tasks, teams, exceptions)
+    chart_data = _chart_data(
+        tasks, teams, exceptions, gantt=view == "GANTT", team_id=team_id, conflicts=conflicts,
+    )
 
     return WorkPlanView(
         view=view,
@@ -542,6 +613,7 @@ def workplan_view(
         idle=idle,
         overlaps=overlaps,
         rows=rows,
+        shortfalls=shortfalls,
         has_data=bool(tasks),
         chart_data=chart_data,
     )

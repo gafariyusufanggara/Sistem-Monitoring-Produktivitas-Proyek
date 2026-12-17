@@ -29,6 +29,7 @@
   --surface:#F3F6FA;
   --surface-container:#FDFDFE;
   --surface-raised:#FDFDFE;
+  --surface-head:#E2E8F3;
   --on-surface-container:#0F172A;
   --on-surface:#0F172A;
   --on-surface-variant:#475569;
@@ -42,6 +43,20 @@
   --success-fg:#34D399;
   --font-ui:"Inter","Segoe UI",system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
   --font-mono:Consolas,"Lucida Console","SFMono-Regular",monospace;
+  --fs-2xs:0.6875rem;
+  --fs-xs:0.75rem;
+  --fs-sm:0.8125rem;
+  --fs-base:0.875rem;
+  --fs-subtitle:0.9375rem;
+  --fs-title:1rem;
+  --fs-lg:1.125rem;
+  --fs-page:clamp(1.5rem,1.15rem + 1vw,2rem);
+  --card-pad:1.25rem;
+  --card-gap:1rem;
+  --control-h:2.375rem;
+  --control-h-sm:2rem;
+  --control-h-lg:2.75rem;
+  --section-gap:1.5rem;
   --r-sm:0.375rem;
   --r-md:0.5rem;
   --r-lg:0.75rem;
@@ -73,3 +88,7 @@
 }
 
 html,body{overflow-x:clip}
+
+@media(max-width:768px){
+  :root{--card-pad:1rem;--section-gap:1rem}
+}

@@ -1,0 +1,176 @@
+{% extends "main/shell.html" %}
+{% block title %}Progres Harian{% endblock %}
+{% block content %}
+<section class="view" aria-labelledby="dpTitle">
+  <header>
+    <div class="tl-heading">
+      <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+      <h1 id="dpTitle">Progres Harian</h1>
+      <p>Catat volume yang benar-benar terpasang tiap tim per hari. Mesin menghitung ulang sisa, durasi, dan bobot item.</p>
+    </div>
+  </header>
+
+  <div class="tl-summary" aria-label="Ringkasan realisasi">
+    <div class="tl-stat">
+      <span class="tl-stat-label">Entri tersimpan</span>
+      <span class="tl-stat-value">{{ view.total_entries }}</span>
+      <span class="tl-stat-sub">tim-hari tercatat</span>
+    </div>
+    <div class="tl-stat">
+      <span class="tl-stat-label">Volume realisasi</span>
+      <span class="tl-stat-value">{{ view.total_actual|vol }}</span>
+      <span class="tl-stat-sub">di luar cut-off</span>
+    </div>
+    <div class="tl-stat">
+      <span class="tl-stat-label">Item berjalan</span>
+      <span class="tl-stat-value">{{ view.items|length }}</span>
+      <span class="tl-stat-sub">masih ada sisa</span>
+    </div>
+    <div class="tl-stat">
+      <span class="tl-stat-label">Tanggal input</span>
+      <span class="tl-stat-value">{{ view.today|tgl }}</span>
+      <span class="tl-stat-sub">default hari ini</span>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="dpFormTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 class="card-title" id="dpFormTitle">Catat realisasi</h2>
+        <p class="card-sub">Entri dengan item, tim, dan tanggal yang sama akan diperbarui, bukan digandakan.</p>
+      </div>
+    </div>
+    {% if view.items %}
+    <form class="dp-form" method="post" action="{{ url_for('web.daily_progress_save') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field dp-item">
+        <label for="dpItem">Item pekerjaan</label>
+        <select id="dpItem" name="item_id" class="input" required>
+          {% for item in view.items %}
+          <option value="{{ item.id }}" data-teams="{{ item.team_ids|join(',') }}" data-remaining="{{ item.remaining }}"{% if form.get('item_id')|string == item.id|string %} selected{% endif %}>
+            {{ item.label }} (sisa {{ item.remaining|vol }} {{ item.uom }})
+          </option>
+          {% endfor %}
+        </select>
+        {% if errors.get('item') %}<span class="field-error">{{ errors.get('item') }}</span>{% endif %}
+      </div>
+      <div class="field">
+        <label for="dpTeam">Tim</label>
+        <select id="dpTeam" name="team_id" class="input" required>
+          {% for team in view.teams %}
+          <option value="{{ team.id }}"{% if form.get('team_id')|string == team.id|string %} selected{% endif %}>{{ team.name }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.get('team') %}<span class="field-error">{{ errors.get('team') }}</span>{% endif %}
+      </div>
+      <div class="field">
+        <label for="dpDate">Tanggal</label>
+        <input id="dpDate" name="progress_date" type="date" class="input" value="{{ form.get('progress_date') or view.today.isoformat() }}" required>
+      </div>
+      <div class="field">
+        <label for="dpQty">Volume</label>
+        <input id="dpQty" name="qty" type="number" min="0.001" step="any" class="input" value="{{ form.get('qty', '') }}" required>
+        {% if errors.get('qty') %}<span class="field-error">{{ errors.get('qty') }}</span>{% endif %}
+      </div>
+      <div class="field dp-note">
+        <label for="dpNote">Catatan (opsional)</label>
+        <input id="dpNote" name="note" class="input" maxlength="200" value="{{ form.get('note', '') }}">
+      </div>
+      <button class="btn btn-primary" type="submit">Simpan realisasi</button>
+    </form>
+    {% else %}
+    <p class="dp-empty">Belum ada item dengan sisa volume. Tambahkan item di Area &amp; Pekerjaan.</p>
+    {% endif %}
+  </section>
+
+  {% if view.summary %}
+  <section class="card" aria-labelledby="dpSummaryTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 class="card-title" id="dpSummaryTitle">Realisasi vs Rencana</h2>
+        <p class="card-sub">Terpasang = cut-off + realisasi harian. Persen dihitung dari volume target.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <caption class="sr-only">Realisasi per item</caption>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col" class="num">Target</th>
+            <th scope="col" class="num">Cut-off</th>
+            <th scope="col" class="num">Realisasi</th>
+            <th scope="col" class="num">Terpasang</th>
+            <th scope="col" class="num">Sisa</th>
+            <th scope="col" class="num">%</th>
+            <th scope="col">Selesai</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in view.summary %}
+          <tr>
+            <th scope="row">{{ row.label }}</th>
+            <td class="num">{{ row.target|vol }} {{ row.uom }}</td>
+            <td class="num">{{ row.cutoff|vol }}</td>
+            <td class="num">{{ row.actual|vol }}</td>
+            <td class="num">{{ (row.target - row.remaining)|vol }}</td>
+            <td class="num">{{ row.remaining|vol }}</td>
+            <td class="num">{{ row.pct|pct }}%</td>
+            <td>{{ row.end|tgl }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if view.entries %}
+  <section class="card" aria-labelledby="dpEntriesTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 class="card-title" id="dpEntriesTitle">Entri terbaru</h2>
+        <p class="card-sub">80 entri terakhir. Hapus entri bila salah input; jadwal langsung dihitung ulang.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <caption class="sr-only">Daftar realisasi harian terbaru</caption>
+        <thead>
+          <tr>
+            <th scope="col">Tanggal</th>
+            <th scope="col">Cakupan</th>
+            <th scope="col">Item</th>
+            <th scope="col">Tim</th>
+            <th scope="col" class="num">Volume</th>
+            <th scope="col">Catatan</th>
+            <th scope="col"><span class="sr-only">Aksi</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in view.entries %}
+          <tr>
+            <td>{{ entry.day|tgl }}</td>
+            <td>{{ entry.scope_label }}</td>
+            <td>{{ entry.item_label }}</td>
+            <td>{{ entry.team_name }}</td>
+            <td class="num">{{ entry.qty|vol }}</td>
+            <td>{{ entry.note or '—' }}</td>
+            <td class="dp-action">
+              <form method="post" action="{{ url_for('web.daily_progress_delete', entry_id=entry.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-ghost btn-sm" type="submit">Hapus</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/daily_progress.js') }}" defer></script>
+{% endblock %}

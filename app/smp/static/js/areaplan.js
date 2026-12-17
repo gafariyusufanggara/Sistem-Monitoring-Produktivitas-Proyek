@@ -40,7 +40,6 @@ function initScopeModal() {
 
   const byId = new Map(scopes.map((scope) => [String(scope.id), scope]));
   const title = document.getElementById('apScopeModalTitle');
-  const sub = document.getElementById('apScopeModalSub');
   const body = document.getElementById('apScopeModalBody');
 
   const cell = (tag, text, className) => {
@@ -52,15 +51,14 @@ function initScopeModal() {
 
   function openScope(scope) {
     title.textContent = scope.name;
-    sub.textContent = `${scope.area} · ${scope.code}`;
 
     const meta = document.createElement('dl');
     meta.className = 'ap-scope-meta';
     [
-      ['Area fasilitas', scope.area],
-      ['Urutan', String(scope.sequence)],
+      ['Area Fasilitas', scope.area],
+      ['Periode', scope.period === '-' ? 'Belum terjadwal' : scope.period],
+      ['Durasi', `${scope.workdays} hari kerja terjadwal`],
       ['Bobot', `${scope.weight}%`],
-      ['Periode', scope.period],
     ].forEach(([label, value]) => {
       const wrap = document.createElement('div');
       wrap.append(cell('dt', label), cell('dd', value));
@@ -68,29 +66,47 @@ function initScopeModal() {
     });
 
     const items = Array.isArray(scope.items) ? scope.items : [];
-    const wrap = document.createElement('div');
-    wrap.className = 'table-wrap ap-scope-items-wrap';
+    const section = document.createElement('section');
+    section.className = 'ap-scope-section';
+    const heading = cell('h4', 'Item Pekerjaan');
+    heading.id = 'apScopeItemsTitle';
+    section.setAttribute('aria-labelledby', heading.id);
+    section.append(heading);
     if (items.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap ap-scope-items-wrap';
       const table = document.createElement('table');
       table.className = 'grid ap-scope-items stacked';
+      // Keep table semantics when the narrow layout stacks rows and cells.
+      table.setAttribute('role', 'table');
+      table.setAttribute('aria-labelledby', heading.id);
       const head = document.createElement('thead');
+      head.setAttribute('role', 'rowgroup');
       const headRow = document.createElement('tr');
-      ['Jenis pekerjaan', 'Target', 'Terpasang', 'Sisa', 'Tim pelaksana'].forEach(
-        (label, index) =>
-          headRow.append(cell('th', label, index > 0 && index < 4 ? 'num' : '')),
+      headRow.setAttribute('role', 'row');
+      ['Jenis Item Pekerjaan', 'Target', 'Terpasang', 'Sisa', 'Tim Pelaksana'].forEach(
+        (label, index) => {
+          const th = cell('th', label, index > 0 && index < 4 ? 'num' : '');
+          th.scope = 'col';
+          th.setAttribute('role', 'columnheader');
+          headRow.append(th);
+        },
       );
       head.append(headRow);
       const tbody = document.createElement('tbody');
+      tbody.setAttribute('role', 'rowgroup');
       items.forEach((item) => {
         const tr = document.createElement('tr');
+        tr.setAttribute('role', 'row');
         [
-          ['Jenis pekerjaan', item.type, ''],
+          ['Jenis Item Pekerjaan', item.type, ''],
           ['Target', `${item.target} ${item.uom}`, 'num'],
           ['Terpasang', `${item.installed} ${item.uom}`, 'num'],
           ['Sisa', `${item.remaining} ${item.uom}`, 'num'],
-          ['Tim pelaksana', item.teams.join(', ') || '-', ''],
+          ['Tim Pelaksana', item.teams.join(', ') || '-', ''],
         ].forEach(([label, text, className]) => {
           const td = cell('td', text, className);
+          td.setAttribute('role', 'cell');
           td.dataset.label = label;
           tr.append(td);
         });
@@ -98,11 +114,12 @@ function initScopeModal() {
       });
       table.append(head, tbody);
       wrap.append(table);
+      section.append(wrap);
     } else {
-      wrap.append(cell('p', 'Belum ada item pekerjaan pada cakupan ini.', 'ap-scope-empty'));
+      section.append(cell('p', 'Belum ada item pekerjaan pada cakupan ini.', 'ap-scope-empty'));
     }
 
-    body.replaceChildren(meta, wrap);
+    body.replaceChildren(meta, section);
     modal.showModal();
   }
 
@@ -121,6 +138,25 @@ function initScopeModal() {
   });
 }
 
-initAreaPlan();
-initScopeModal();
-viewSwapper('view-area-plan', { onSwap: () => { initAreaPlan(); initScopeModal(); } });
+function initScopeGroups() {
+  document.querySelectorAll('.ap-scope-group').forEach((group) => {
+    const toggle = group.querySelector('.ap-scope-toggle');
+    const rows = group.querySelectorAll('.ap-scope-row');
+    toggle.addEventListener('click', () => {
+      const collapse = toggle.getAttribute('aria-expanded') === 'true';
+      rows.forEach((row) => { row.hidden = collapse; });
+      toggle.setAttribute('aria-expanded', String(!collapse));
+    });
+    group.querySelector('[data-ap-group-label]').hidden = true;
+    toggle.hidden = false;
+  });
+}
+
+function initAreaPlanView() {
+  initAreaPlan();
+  initScopeModal();
+  initScopeGroups();
+}
+
+initAreaPlanView();
+viewSwapper('view-area-plan', { onSwap: initAreaPlanView });

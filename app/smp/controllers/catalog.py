@@ -77,6 +77,7 @@ def _context(
                     "status": t.status,
                     "primaryTypeId": t.primary_type_id,
                     "allocationCount": t.allocation_count,
+                    "workDays": t.work_days,
                 }
                 for t in teams
             ],
@@ -130,17 +131,24 @@ def page():
 
 
 def _team_payload() -> dict[str, str]:
+    if "work_day" in request.form:
+        selected = set(request.form.getlist("work_day"))
+        work_days = "".join("1" if str(index) in selected else "0" for index in range(7))
+    else:
+        work_days = "1111110"
     return {
         "code": request.form.get("code", "").strip(),
         "name": request.form.get("name", "").strip(),
         "headcount": request.form.get("headcount", "").strip(),
         "primary_type_id": request.form.get("primary_type_id", "").strip(),
         "status": request.form.get("status", "ACTIVE").strip(),
+        "work_days": work_days,
     }
 
 
 def _type_payload() -> dict[str, str]:
     return {
+        "code": request.form.get("code", "").strip(),
         "name": request.form.get("name", "").strip(),
         "uom": request.form.get("uom", "").strip(),
     }
@@ -161,6 +169,7 @@ def create_team():
                 headcount=payload["headcount"],
                 primary_type_id=payload["primary_type_id"],
                 status=payload["status"],
+                work_days=payload["work_days"],
             )
         except CatalogLockedError:
             return (
@@ -197,6 +206,7 @@ def update_team(team_id: int):
                 headcount=payload["headcount"],
                 primary_type_id=payload["primary_type_id"],
                 status=payload["status"],
+                work_days=payload["work_days"],
             )
         except CatalogLockedError:
             return (
@@ -256,14 +266,22 @@ def remove_team(team_id: int):
     return redirect(url_for("catalog.page"))
 
 
+def _begin_type_write(s: Session) -> None:
+    # Serialize the baseline check and mutation with other SQLite writers.
+    connection = s.connection()
+    if connection.dialect.name == "sqlite":
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 @bp.post("/catalog/types")
 @login_required
 def create_type():
     verify_csrf()
     payload = _type_payload()
     with Session(engine()) as s:
+        _begin_type_write(s)
         try:
-            save_type(s, type_id=None, name=payload["name"], uom=payload["uom"])
+            save_type(s, type_id=None, code=payload["code"], name=payload["name"], uom=payload["uom"])
         except CatalogLockedError:
             return (
                 render_template(
@@ -286,7 +304,7 @@ def create_type():
                 ),
                 400,
             )
-    flash("Jenis item disimpan.", "success")
+    flash("Jenis item pekerjaan disimpan.", "success")
     return redirect(url_for("catalog.page", panel="Types"))
 
 
@@ -296,8 +314,11 @@ def update_type(type_id: int):
     verify_csrf()
     payload = _type_payload()
     with Session(engine()) as s:
+        _begin_type_write(s)
         try:
-            save_type(s, type_id=type_id, name=payload["name"], uom=payload["uom"])
+            save_type(s, type_id=type_id, code=payload["code"], name=payload["name"], uom=payload["uom"])
+        except LookupError:
+            abort(404)
         except CatalogLockedError:
             return (
                 render_template(
@@ -321,7 +342,7 @@ def update_type(type_id: int):
                 ),
                 400,
             )
-    flash("Jenis item disimpan.", "success")
+    flash("Jenis item pekerjaan disimpan.", "success")
     return redirect(url_for("catalog.page", panel="Types"))
 
 
@@ -330,6 +351,7 @@ def update_type(type_id: int):
 def remove_type(type_id: int):
     verify_csrf()
     with Session(engine()) as s:
+        _begin_type_write(s)
         try:
             delete_type(s, type_id)
         except CatalogLockedError:
@@ -349,10 +371,10 @@ def remove_type(type_id: int):
                     **_context(
                         s,
                         panel="Types",
-                        toast=exc.errors.get("type", "Jenis item tidak dapat dihapus."),
+                        toast=exc.errors.get("type", "Jenis item pekerjaan tidak dapat dihapus."),
                     ),
                 ),
                 400,
             )
-    flash("Jenis item dihapus.", "success")
+    flash("Jenis item pekerjaan dihapus.", "success")
     return redirect(url_for("catalog.page", panel="Types"))

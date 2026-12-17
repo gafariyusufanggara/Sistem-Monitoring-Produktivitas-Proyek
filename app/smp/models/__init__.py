@@ -3,7 +3,9 @@ from __future__ import annotations
 from smp.models.entities import (
     Base,
     DailyPlanBucket,
+    DailyProgress,
     FacilityArea,
+    ItemDependency,
     Permission,
     ProjectCalendarException,
     ProjectSettings,
@@ -21,7 +23,9 @@ from smp.models.entities import (
 __all__ = [
     "Base",
     "DailyPlanBucket",
+    "DailyProgress",
     "FacilityArea",
+    "ItemDependency",
     "Permission",
     "ProjectCalendarException",
     "ProjectSettings",

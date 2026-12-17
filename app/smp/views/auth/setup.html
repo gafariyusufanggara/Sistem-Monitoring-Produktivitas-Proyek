@@ -20,7 +20,10 @@
       </header>
 
       {% if errors and errors|length %}
-        <div class="notice notice-warning" role="alert">Periksa kembali isian yang ditandai.</div>
+        <div class="notice notice-warning" role="alert">
+          <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"/></svg></span>
+          <p>Periksa kembali isian yang ditandai.</p>
+        </div>
       {% endif %}
 
       <form method="post" action="{{ url_for('web.setup_submit') }}" class="login-form" novalidate>

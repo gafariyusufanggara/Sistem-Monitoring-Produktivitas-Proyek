@@ -27,7 +27,8 @@ from smp.services.engine import PERCENT_SCALE
 
 @dataclass(frozen=True)
 class ScopeSummary:
-    sequence: int
+    id: int
+    code: str
     name: str
 
 
@@ -107,12 +108,23 @@ def dashboard_view(s: Session) -> DashboardView:
     )
 
     scope_area: dict[int, int] = {}
+    scope_start: dict[int, date] = {}
+    for item in items:
+        item_start = item.estimated_start_date or item.planned_start_date
+        if item_start is None:
+            continue
+        current = scope_start.get(item.scope_id)
+        if current is None or item_start < current:
+            scope_start[item.scope_id] = item_start
     scopes_by_area: dict[int, list[ScopeSummary]] = {}
     for scope in scopes:
         scope_area[scope.id] = scope.facility_area_id
         scopes_by_area.setdefault(scope.facility_area_id, []).append(
-            ScopeSummary(sequence=scope.sequence_order, name=scope.name)
+            ScopeSummary(id=scope.id, code=scope.code, name=scope.name)
         )
+    for rows in scopes_by_area.values():
+        # Urutan cakupan mengikuti tanggal mulai hasil jadwal.
+        rows.sort(key=lambda row: (scope_start.get(row.id, date.max), row.code))
 
     totals: dict[int, dict[str, float]] = {
         area.id: {"weight": 0.0, "installed": 0.0, "items": 0.0} for area in areas

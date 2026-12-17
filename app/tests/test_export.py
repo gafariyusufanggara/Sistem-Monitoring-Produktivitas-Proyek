@@ -71,7 +71,7 @@ def _seed(client: FlaskClient, app: Flask, *, area: str = "Area A", scopes: int 
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": "Support", "uom": "Unit"},
+        data={"csrf_token": token, "code": "Support", "name": "Support", "uom": "Unit"},
     )
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(

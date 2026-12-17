@@ -22,20 +22,24 @@
 
   {% if pending %}
   <div class="notice notice-warning planning-alert" role="status">
-    <p><strong>Restore menunggu restart.</strong> Berkas <span class="mono-num">{{ pending.source }}</span> ditandai {{ pending.created_label }} dan akan diterapkan saat aplikasi dibuka kembali.</p>
-    <div class="notice-actions">
-      <form method="post" action="{{ url_for('system.cancel_restore') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-secondary btn-sm" type="submit">Batalkan Restore</button>
-      </form>
+    <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"/></svg></span>
+    <div class="notice-body">
+      <p><strong>Restore menunggu restart.</strong> Berkas <span class="mono-num">{{ pending.source }}</span> ditandai {{ pending.created_label }} dan akan diterapkan saat aplikasi dibuka kembali.</p>
+      <div class="notice-actions">
+        <form method="post" action="{{ url_for('system.cancel_restore') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-secondary btn-sm" type="submit">Batalkan Restore</button>
+        </form>
+      </div>
     </div>
   </div>
   {% endif %}
 
   {% if last %}
-  <p class="notice {{ 'notice-success' if last.ok else 'notice-warning' }} planning-alert" role="status">
-    <strong>Restore terakhir {{ last.created_label }}.</strong> {{ last.message }}
-  </p>
+  <div class="notice {{ 'notice-success' if last.ok else 'notice-warning' }} planning-alert" role="status">
+    <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-{{ 'check' if last.ok else 'alert' }}"/></svg></span>
+    <p><strong>Restore terakhir {{ last.created_label }}.</strong> {{ last.message }}</p>
+  </div>
   {% endif %}
 
   <div class="kpi-grid system-kpis" aria-label="Ringkasan basis data">

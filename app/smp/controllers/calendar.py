@@ -168,7 +168,7 @@ def update_holiday(day: str):
                 ),
                 400,
             )
-    flash("Hari libur disimpan. Jadwal dihitung ulang.", "success")
+    flash("Hari libur diperbarui.", "success")
     return redirect(url_for("calendar.page", year=saved.year))
 
 
@@ -213,7 +213,10 @@ def set_saturday(day: str):
     year = _request_year()
     with Session(engine()) as s:
         try:
-            toggle_saturday(s, day)
+            off = request.form.get("off")
+            if off not in (None, "0", "1"):
+                raise CalendarValidationError({"date": "Status Sabtu tidak valid."})
+            toggle_saturday(s, day, off=None if off is None else off == "1")
         except CalendarLockedError:
             return (
                 render_template(
@@ -234,5 +237,5 @@ def set_saturday(day: str):
                 ),
                 400,
             )
-    flash("Status Sabtu disimpan. Jadwal dihitung ulang.", "success")
+    flash("Status Sabtu disimpan.", "success")
     return redirect(url_for("calendar.page", year=year))

@@ -15,7 +15,7 @@ Admin menyusun Area → Cakupan → Item beserta alokasi tim. Setiap perubahan m
 
 ## 2. Scope
 
-- In: CRUD Area (nama, deskripsi, kode `AREA-01` sistem); CRUD Cakupan (nama, nomor urut rapat `1..n` yang bisa digeser, kode `SC-01`); CRUD Item (jenis, Qty Target, Terpasang S/D, Rencana Produksi, alokasi tim aktif, tanggal mulai dengan manual override); endpoint JSON pratinjau `POST /planning/items/preview` yang memanggil fungsi mesin; lock global `is_baseline_locked` dengan endpoint 409; modal dengan validasi inline.
+- In: CRUD Area (nama, deskripsi, kode `AREA-01` sistem); CRUD Cakupan (nama + kode `SC-01`; nomor urut internal otomatis, tanpa input Admin); CRUD Item (jenis, Qty Target, Terpasang S/D, Rencana Produksi, alokasi tim aktif, tanggal mulai dengan manual override); endpoint JSON pratinjau `POST /planning/items/preview` yang memanggil fungsi mesin; lock global `is_baseline_locked` dengan endpoint 409; modal dengan validasi inline.
 - Out: layar ringkasan (F07); UI tombol Kunci Baseline di Dashboard (F07 menampilkan, F06 menyediakan endpoint).
 
 ## 3. Traceability
@@ -42,9 +42,10 @@ Admin menyusun Area → Cakupan → Item beserta alokasi tim. Setiap perubahan m
 ## 6. Acceptance / DoD
 
 - [x] `Qty Target > 0`, `0 ≤ Terpasang S/D ≤ Qty Target`, `Rencana Produksi > 0` (FR6); pelanggaran menjawab 4xx dengan pesan di form.
+- [x] Produksi harian wajib diisi untuk setiap tim terpilih; `NULL` pada alokasi hanya untuk data lama dan ikut fallback item. Kapasitas item = Σ produksi tim.
 - [x] `Sisa Qty > 0` tanpa tim aktif ditolak saat simpan (APP_FLOW §6).
-- [x] Menggeser atau menghapus cakupan menjaga nomor urut tetap `1..n` (FR6, AC4).
-- [x] Manual override tanggal mulai memutus rantai estafet (AC4, `is_start_date_overridden`).
+- [x] ~~Menggeser atau menghapus cakupan menjaga nomor urut tetap `1..n`~~ — digantikan [12](12-planning-dates-overlap.md): urutan tidak lagi manual.
+- [x] ~~Manual override tanggal mulai memutus rantai estafet~~ — digantikan [12](12-planning-dates-overlap.md): semua item memakai tanggal mulai sendiri.
 - [x] Tim Non-Aktif tidak tampil di pilihan alokasi (AC10).
 - [x] Item dengan tim Non-Aktif yang masih teralokasi ditandai error, tanpa bucket (D10).
 - [x] Pratinjau memakai fungsi mesin yang sama; tidak ada rumus bobot di JavaScript (FR11).

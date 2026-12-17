@@ -178,11 +178,13 @@ def _collect(
         for row in exception_rows
         if row.description
     }
-    assigned: dict[int, list[int]] = {}
+    assigned: dict[int, list[tuple[int, int | None]]] = {}
     for row in s.scalars(
         select(WorkItemTeamAssignment).order_by(WorkItemTeamAssignment.id)
     ):
-        assigned.setdefault(row.scope_work_item_id, []).append(row.team_id)
+        assigned.setdefault(row.scope_work_item_id, []).append(
+            (row.team_id, row.daily_plan)
+        )
 
     ordered: list[tuple[int, int, int, _Row]] = []
     for item in s.scalars(select(ScopeWorkItem)):
@@ -193,10 +195,15 @@ def _collect(
             continue
         area = areas.get(scope.facility_area_id)
         wtype = types.get(item.work_item_type_id)
-        team_ids = sorted(
-            tid
-            for tid in assigned.get(item.id, [])
+        team_pairs = [
+            (tid, rate)
+            for tid, rate in assigned.get(item.id, [])
             if tid in teams and teams[tid].status == "ACTIVE"
+        ]
+        team_ids = sorted(tid for tid, _ in team_pairs)
+        capacity = sum(
+            rate if rate is not None else item.daily_plan_per_team
+            for _, rate in team_pairs
         )
         ordered.append(
             (
@@ -212,7 +219,7 @@ def _collect(
                     uom=wtype.default_uom if wtype else "",
                     qty=_qty(item.qty_target),
                     installed=_qty(item.installed_to_date),
-                    capacity=_qty(item.daily_plan_per_team * len(team_ids)),
+                    capacity=_qty(capacity),
                     effort=item.effort_mh,
                     start=None,
                 ),

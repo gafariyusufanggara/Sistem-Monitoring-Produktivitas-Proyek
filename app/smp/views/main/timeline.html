@@ -1,0 +1,173 @@
+{% extends "main/shell.html" %}
+{% from 'main/_planning_controls.html' import icon %}
+{% block title %}Timeline Proyek{% endblock %}
+{% block content %}
+<section class="view planning-group timeline-workspace" aria-labelledby="timelineTitle">
+  <header class="tg-header">
+    <div class="tg-heading">
+      <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-flow"/></svg></span>
+      <h1 id="timelineTitle">Timeline Proyek</h1>
+      <p>Garis waktu per item, perbandingan dengan baseline, dan jalur kritis.</p>
+    </div>
+  </header>
+
+  <div class="tl-controls planning-toolbar">
+    <form class="tl-control" method="get" action="{{ url_for('web.timeline') }}">
+      <label class="tl-control-label" for="timelineArea">Area fasilitas</label>
+      <select id="timelineArea" class="input" name="area" onchange="this.form.requestSubmit()">
+        <option value="ALL"{% if view.area_id is none %} selected{% endif %}>Semua area</option>
+        {% for area in view.areas %}
+        <option value="{{ area.id }}"{% if view.area_id == area.id %} selected{% endif %}>{{ area.name }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-secondary btn-sm" type="submit">Terapkan</button></noscript>
+    </form>
+    <div class="tg-baseline-tools">
+      <p>{% if view.baseline_saved_at %}Baseline disimpan {{ view.baseline_saved_at.strftime("%d-%m-%Y") }}{% else %}Baseline belum disimpan{% endif %}</p>
+      <div class="tg-actions">
+        <form method="post" action="{{ url_for('web.timeline_save_baseline') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if view.area_id %}<input type="hidden" name="area" value="{{ view.area_id }}">{% endif %}
+          <button class="btn btn-primary" type="submit">{{ icon('check') }}Simpan Baseline</button>
+        </form>
+        {% if view.baseline_saved_at %}
+        <form method="post" action="{{ url_for('web.timeline_clear_baseline') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if view.area_id %}<input type="hidden" name="area" value="{{ view.area_id }}">{% endif %}
+          <button class="btn btn-ghost" type="submit">{{ icon('trash') }}Hapus Baseline</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if not view.groups %}
+  <div class="planning-empty">
+    <strong>Belum ada item terjadwal</strong>
+    <span>Tambahkan Area, Cakupan, dan Item di Area &amp; Pekerjaan; timeline muncul otomatis.</span>
+  </div>
+  {% else %}
+  <div class="tg-stats" aria-label="Ringkasan timeline">
+    {% for stat in view.stats %}
+    <div class="tl-stat">
+      <span class="tl-stat-label">{{ stat.label }}</span>
+      <span class="tl-stat-value{% if stat.compact %} is-compact{% endif %}">{{ stat.value }}</span>
+      {% if stat.sub %}<span class="tl-stat-sub">{{ stat.sub }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <section class="card tg-card" aria-labelledby="tlChartTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="tlChartTitle" class="card-title">Gantt Item</h2>
+        <p class="card-sub">Batang penuh = jadwal saat ini, garis di bawahnya = baseline. Item bertanda kritis punya float 0 hari.</p>
+      </div>
+      <div class="toolbar tg-toolbar">
+        <div class="tg-zoom" role="group" aria-label="Skala waktu">
+          <button type="button" class="btn btn-ghost btn-sm" data-tg-zoom="day" aria-pressed="false">Hari</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-tg-zoom="week" aria-pressed="true">Minggu</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-tg-zoom="month" aria-pressed="false">Bulan</button>
+        </div>
+        <ul class="tg-legend" aria-label="Legenda">
+          <li><span class="tg-swatch tg-swatch-plan" aria-hidden="true"></span>Jadwal</li>
+          <li><span class="tg-swatch tg-swatch-base" aria-hidden="true"></span>Baseline</li>
+          <li><span class="tg-swatch tg-swatch-critical" aria-hidden="true"></span>Kritis</li>
+        </ul>
+      </div>
+    </div>
+    <p class="tg-scroll-help">Geser grafik untuk melihat rentang dan item lainnya.</p>
+    <div class="tg-scroll" id="tgScroll" tabindex="0" role="region" aria-label="Gantt item, geser ke samping untuk melihat seluruh rentang">
+      <div class="tg-grid" id="tgGrid"></div>
+    </div>
+    <script type="application/json" id="timelineData">{{ view.chart|tojson }}</script>
+  </section>
+
+  <section class="card tg-dep-card" aria-labelledby="tlDepTitle">
+    <div class="view-head card-head">
+      <div>
+        <h2 id="tlDepTitle" class="card-title">Ketergantungan Item</h2>
+        <p class="card-sub">Item dengan ketergantungan manual memakai aturan ini; item lain tetap memakai estafet per jenis pekerjaan.</p>
+      </div>
+    </div>
+    {% if view.dependencies %}
+    <div class="table-wrap tg-dep-scroll" tabindex="0" role="region" aria-label="Daftar ketergantungan item">
+      <table class="grid">
+        <caption class="sr-only">Daftar ketergantungan item</caption>
+        <thead>
+          <tr>
+            <th scope="col">Pendahulu</th>
+            <th scope="col">Penerus</th>
+            <th scope="col">Tipe</th>
+            <th scope="col">Lag (hari)</th>
+            <th scope="col"><span class="sr-only">Aksi</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for dep in view.dependencies %}
+          <tr>
+            <td>{{ dep.predecessor }}</td>
+            <td>{{ dep.successor }}</td>
+            <td>{{ dep.dep_label }}</td>
+            <td>{{ dep.lag_days }}</td>
+            <td class="tg-dep-action">
+              <form method="post" action="{{ url_for('web.timeline_delete_dependency', dep_id=dep.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% if view.area_id %}<input type="hidden" name="area" value="{{ view.area_id }}">{% endif %}
+                <button class="btn btn-danger-ghost btn-sm" type="submit" aria-label="Hapus ketergantungan {{ dep.predecessor }} ke {{ dep.successor }}">{{ icon('trash') }}Hapus</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="tg-dep-empty">Belum ada ketergantungan manual. Tambahkan di bawah bila urutan item tidak mengikuti estafet otomatis.</p>
+    {% endif %}
+    {% if view.item_options|length >= 2 %}
+    <form class="tg-dep-form" method="post" action="{{ url_for('web.timeline_add_dependency') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if view.area_id %}<input type="hidden" name="area" value="{{ view.area_id }}">{% endif %}
+      <h3 class="tg-dep-form-title">Tambah ketergantungan</h3>
+      <div class="field">
+        <label for="depPred">Pendahulu</label>
+        <select id="depPred" class="input" name="predecessor" required>
+          {% for option in view.item_options %}
+          <option value="{{ option.id }}">{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="depSucc">Penerus</label>
+        <select id="depSucc" class="input" name="successor" required>
+          {% for option in view.item_options %}
+          <option value="{{ option.id }}">{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="depType">Tipe</label>
+        <select id="depType" class="input" name="dep_type">
+          <option value="FS">Finish → Start</option>
+          <option value="SS">Start → Start</option>
+          <option value="FF">Finish → Finish</option>
+          <option value="SF">Start → Finish</option>
+        </select>
+      </div>
+      <div class="field tg-dep-lag">
+        <label for="depLag">Lag (hari)</label>
+        <input id="depLag" class="input" name="lag_days" type="number" min="0" max="3650" step="1" value="0">
+      </div>
+      <button class="btn btn-secondary" type="submit">{{ icon('plus') }}Tambah</button>
+    </form>
+    {% else %}
+    <p class="tg-dep-empty">Butuh minimal dua item dalam satu area untuk membuat ketergantungan.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/timeline.js') }}" defer></script>
+{% endblock %}

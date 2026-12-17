@@ -66,7 +66,7 @@ def _seed(client: FlaskClient, app: Flask) -> tuple[int, int]:
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": "Support", "uom": "Unit"},
+        data={"csrf_token": token, "code": "Support", "name": "Support", "uom": "Unit"},
     )
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
@@ -136,7 +136,7 @@ def _add_item(
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": type_name, "uom": "Unit"},
+        data={"csrf_token": token, "code": type_name, "name": type_name, "uom": "Unit"},
     )
     type_id = _get_id(app, WorkItemType, "name", type_name)
     token = _csrf(client.get("/planning").get_data(as_text=True))
@@ -202,12 +202,14 @@ def test_work_plan_flow_reads_result_tables(client: FlaskClient, app: Flask) -> 
     assert "5 Jan 2026" in html
     assert "Alur Pergerakan Tim" in html
     assert "card-scope" in html
-    assert "Tabel Riwayat Penugasan" in html
-    assert "Jadwal tim tersusun optimal" in html
+    assert "Rencana Penugasan Tim" in html
+    assert "Tidak ada jeda antarpenugasan" in html
     assert "Man-Hours" not in html
     # Data item juga dikirim di tampilan alur untuk modal detail.
     assert "workplanData" in html
     assert 'id="taskModal"' in html
+    assert '<form method="dialog">' in html
+    assert html.index('id="taskDetailAllocation"') < html.index('id="taskDetailItem"')
     assert '<button type="button" class="assignment-task" data-task-id=' in html
     # Tombol layar penuh tersedia di kedua tampilan.
     assert 'id="tlExpandBtn"' in html
@@ -217,7 +219,7 @@ def test_work_plan_flow_reads_result_tables(client: FlaskClient, app: Flask) -> 
 def test_work_plan_gantt_embeds_chart_data(client: FlaskClient, app: Flask) -> None:
     _seed(client, app)
     html = client.get("/work-plan?view=GANTT").get_data(as_text=True)
-    assert "Linimasa Estafet" in html
+    assert "Linimasa Tim" in html
     assert 'id="workplanData"' in html
     assert '"items"' in html
     assert "js/workplan.js" in html
@@ -227,6 +229,54 @@ def test_work_plan_gantt_embeds_chart_data(client: FlaskClient, app: Flask) -> N
     chart_ids = re.findall(r'"id": (\d+)', html)
     assert chart_ids
     assert all(f'data-key="{item_id}"' in html for item_id in chart_ids)
+
+
+@pytest.mark.parametrize('a_end, unallocated', [('', 0), ('2026-01-06', 14)])
+def test_work_plan_uses_staggered_allocations(
+    client: FlaskClient, app: Flask, a_end: str, unallocated: int,
+) -> None:
+    area_id, a = _seed(client, app)
+    token = _csrf(client.get('/catalog').get_data(as_text=True))
+    assert client.post('/catalog/teams', data={
+        'csrf_token': token, 'code': 'SUP-02', 'name': 'Tim Bantuan',
+        'headcount': '5', 'status': 'ACTIVE',
+    }).status_code == 302
+    b = _get_id(app, Team, 'code', 'SUP-02')
+    scope = _get_id(app, Scope, 'name', 'Cakupan 1')
+    token = _csrf(client.get('/catalog').get_data(as_text=True))
+    assert client.post('/catalog/types', data={
+        'csrf_token': token, 'code': 'CTI06', 'name': 'CTI06', 'uom': 'Unit',
+    }).status_code == 302
+    kind = _get_id(app, WorkItemType, 'code', 'CTI06')
+    token = _csrf(client.get('/planning').get_data(as_text=True))
+    assert client.post('/planning/items', data={
+        'csrf_token': token, 'area_id': area_id, 'scope_id': scope, 'type_id': kind,
+        'qty_target': '34', 'installed_to_date': '0', 'schedule_by_team': '1',
+        'team_ids': [a, b], f'team_daily_plan_{a}': '5', f'team_daily_plan_{b}': '10',
+        f'team_start_{a}': '2026-01-05', f'team_end_{a}': a_end,
+        f'team_start_{b}': '2026-01-07', f'team_end_{b}': '2026-01-07',
+    }).status_code == 302
+
+    html = client.get(f'/work-plan?team={b}&view=GANTT').get_data(as_text=True)
+    match = re.search(r'id="workplanData">(.*?)</script>', html, re.DOTALL)
+    assert match
+    [item] = json.loads(match.group(1))['items']
+    assert item['start'] == item['end'] == '2026-01-07'
+    assert item['duration'] == 1
+    assert item['unallocated'] == str(unallocated)
+    assert item['finishLabel'] == (None if unallocated else '9 Jan 2026')
+    assert 'Alokasi terjadwal' in html
+    assert '10 Unit' in html and '17 Unit' not in html
+    assert ('14 Unit belum terjadwal' in html) == bool(unallocated)
+    all_teams = client.get('/work-plan?view=GANTT').get_data(as_text=True)
+    match = re.search(r'id="workplanData">(.*?)</script>', all_teams, re.DOTALL)
+    assert match
+    items = json.loads(match.group(1))['items']
+    assert [entry['teamId'] for entry in items] == [a, a, b]
+    shared = [entry for entry in items if entry['id'] == item['id']]
+    assert len({entry['rowKey'] for entry in shared}) == 2
+    assert [entry['allocated'] for entry in shared] == ['10' if unallocated else '24', '10']
+    assert all(f'data-assignment="{entry["rowKey"]}"' in all_teams for entry in shared)
 
 
 def test_work_plan_idle_and_overlap(client: FlaskClient, app: Flask) -> None:
@@ -240,10 +290,20 @@ def test_work_plan_idle_and_overlap(client: FlaskClient, app: Flask) -> None:
 
 def test_work_plan_detects_overlap(client: FlaskClient, app: Flask) -> None:
     _seed(client, app)
-    _add_item(client, app, type_name="Painting", start="2026-01-12")
+    _add_item(client, app, type_name="Painting", start="2026-01-16")
     html = client.get("/work-plan").get_data(as_text=True)
     assert "Tumpang tindih jadwal tim terdeteksi" in html
     assert "Cakupan 1" in html
+
+    gantt = client.get('/work-plan?view=GANTT').get_data(as_text=True)
+    match = re.search(r'id="workplanData">(.*?)</script>', gantt, re.DOTALL)
+    assert match
+    items = json.loads(match.group(1))['items']
+    assert len(items) == 2
+    # Sunday falls between the first and last conflict but has no allocation.
+    expected = ['2026-01-16', '2026-01-17', '2026-01-19', '2026-01-20', '2026-01-21']
+    assert [item['conflictDates'] for item in items] == [expected, expected]
+    assert 'Tanggal bentrok' in gantt
 
 
 def test_work_plan_gantt_filters_by_team(client: FlaskClient, app: Flask) -> None:

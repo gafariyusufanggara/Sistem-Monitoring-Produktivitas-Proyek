@@ -1,0 +1,15 @@
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro dialog_close() -%}
+<form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup">{{ icon('close') }}</button></form>
+{%- endmacro %}
+
+{% macro dialog_cancel(initial_focus=false) -%}
+<form method="dialog"><button class="btn btn-secondary"{% if initial_focus %} autofocus{% endif %}>Batal</button></form>
+{%- endmacro %}
+
+{% macro dialog_save(form_id, label) -%}
+<button class="btn btn-primary" type="submit" form="{{ form_id }}">{{ icon('check') }}{{ label }}</button>
+{%- endmacro %}

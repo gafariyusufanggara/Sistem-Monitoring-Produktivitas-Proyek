@@ -137,29 +137,41 @@
     {% endif %}
 
     <section class="card report-table-card" aria-labelledby="manpowerTableTitle">
-      <div class="report-card-head">
+      <div class="view-head card-head">
         <div>
-          <h2 id="manpowerTableTitle">Perbandingan periode {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
-          <p>Pilih periode untuk memperbarui rincian di atas. Cakupan yang ditampilkan terjadwal pada periode tersebut. Tim aktif dihitung sepanjang periode; kumulatif memakai bobot proyek, bukan bobot area.</p>
+          <h2 id="manpowerTableTitle" class="card-title">Perbandingan periode {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Pilih periode untuk melihat rinciannya. Tim aktif dihitung sepanjang periode. Bobot kumulatif mengacu pada total proyek, bukan total area.</p>
         </div>
         <span id="manpowerRowCount" class="card-meta">{{ view.period_count }} periode</span>
       </div>
-      <div class="table-wrap report-table-wrap" tabindex="0" role="region" aria-label="Tabel rincian tenaga kerja per periode rencana">
-        <table id="manpowerTable" class="grid stacked report-table">
+      {% set scope_label = 'Area Fasilitas dan cakupan' if view.area_id is none else 'Cakupan terjadwal' %}
+      <div class="table-wrap report-table-wrap" tabindex="0" role="region" aria-labelledby="manpowerTableTitle">
+        <table id="manpowerTable" class="grid report-table" role="table">
           <caption class="sr-only">Rincian tenaga kerja, hari kerja, dan bobot per periode rencana</caption>
-          <thead>
-            <tr><th scope="col">Periode</th><th scope="col" class="num">Puncak Personel</th><th scope="col">Tim Aktif</th><th scope="col" class="num">Hari Kerja</th><th scope="col" class="num">Bobot Periode</th><th scope="col" class="num">Kumulatif</th><th scope="col">{% if view.area_id is none %}Area Fasilitas dan cakupan{% else %}Cakupan terjadwal{% endif %}</th></tr>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Periode</th>
+              <th role="columnheader" scope="col" class="num">Puncak personel</th>
+              <th role="columnheader" scope="col" class="num">Tim aktif</th>
+              <th role="columnheader" scope="col" class="num">Hari kerja</th>
+              <th role="columnheader" scope="col" class="num">Bobot periode</th>
+              <th role="columnheader" scope="col" class="num">Kumulatif</th>
+              <th role="columnheader" scope="col">{{ scope_label }}</th>
+            </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {% for row in view.periods %}
-            <tr{% if row.is_selected %} class="mp-selected"{% endif %}>
-              <td data-label="Periode"><a class="mp-row-button" href="{{ url_for('web.productivity', area=(view.area_id or 'ALL'), gran=view.granularity, period=row.key) }}#manpowerDetail"{% if row.is_selected %} aria-current="true"{% endif %}>{{ row.label }}</a></td>
-              <td class="num" data-label="Puncak personel"><span class="report-peak">{{ row.peak }}</span><span class="report-row-sub">orang</span></td>
-              <td data-label="Tim aktif">{{ row.team_count }} tim<span class="report-row-sub">dari {{ view.team_load|length }} tim</span></td>
-              <td class="num" data-label="Hari kerja">{{ row.active_days }}</td>
-              <td class="num" data-label="Bobot periode">{{ row.added_pct|pct }}%</td>
-              <td class="num" data-label="Kumulatif"><span class="report-cum">{{ row.cumulative_pct|pct }}%</span></td>
-              <td data-label="{% if view.area_id is none %}Area fasilitas dan cakupan{% else %}Cakupan terjadwal{% endif %}">
+            <tr role="row"{% if row.is_selected %} class="mp-selected"{% endif %}>
+              <th role="rowheader" scope="row">
+                <a class="mp-row-button" href="{{ url_for('web.productivity', area=(view.area_id or 'ALL'), gran=view.granularity, period=row.key) }}#manpowerDetail"{% if row.is_selected %} aria-current="true"{% endif %}>{{ row.label }}</a>
+                {% if row.is_selected %}<span class="report-row-sub">Terpilih</span>{% endif %}
+              </th>
+              <td role="cell" class="num" data-label="Puncak personel">{{ row.peak }} <span class="report-row-sub">orang</span></td>
+              <td role="cell" class="num" data-label="Tim aktif">{{ row.team_count }} <span class="report-row-sub">dari {{ view.team_load|length }} tim</span></td>
+              <td role="cell" class="num" data-label="Hari kerja">{{ row.active_days }}</td>
+              <td role="cell" class="num" data-label="Bobot periode">{{ row.added_pct|pct }}%</td>
+              <td role="cell" class="num" data-label="Kumulatif">{{ row.cumulative_pct|pct }}%</td>
+              <td role="cell" data-label="{{ scope_label }}">
                 {% if row.areas %}
                 <div class="report-area-list">
                   {% for area in row.areas %}
@@ -181,7 +193,7 @@
               </td>
             </tr>
             {% else %}
-            <tr><td colspan="7" class="card-sub">Belum ada periode rencana.</td></tr>
+            <tr role="row"><td role="cell" colspan="7" class="table-empty-cell">Belum ada periode rencana.</td></tr>
             {% endfor %}
           </tbody>
         </table>

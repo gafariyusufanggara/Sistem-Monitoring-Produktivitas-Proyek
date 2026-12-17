@@ -24,6 +24,8 @@ TABLES = {
     "work_item_team_assignments",
     "daily_plan_buckets",
     "project_calendar_exceptions",
+    "daily_progress",
+    "item_dependencies",
 }
 
 
@@ -49,7 +51,7 @@ def test_runtime_root_is_exe_folder_when_frozen(
     assert runtime_root() == tmp_path
 
 
-def test_migration_creates_thirteen_tables(data_dir: Path) -> None:
+def test_migration_creates_expected_tables(data_dir: Path) -> None:
     create_app()
     conn = sqlite3.connect(data_dir / BOOTSTRAP_DB_NAME)
     try:
@@ -72,7 +74,7 @@ def test_migration_is_idempotent(data_dir: Path) -> None:
     finally:
         conn.close()
     assert roles == 1
-    assert head == [("0001_initial",)]
+    assert head == [("0003_timeline",)]
 
 
 def test_admin_role_seeded(data_dir: Path) -> None:

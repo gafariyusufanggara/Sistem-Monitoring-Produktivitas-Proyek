@@ -111,6 +111,7 @@ class ProjectSettings(TimestampMixin, Base):
     is_baseline_locked: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    baseline_saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class FacilityArea(TimestampMixin, Base):
@@ -151,10 +152,11 @@ class Scope(TimestampMixin, Base):
 
 class WorkItemType(TimestampMixin, Base):
     __tablename__ = "work_item_types"
+    __table_args__ = (Index("uq_work_item_types_code_ci", text("lower(code)"), unique=True),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     code: Mapped[str] = mapped_column(String, nullable=False, unique=True)
-    name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
     default_uom: Mapped[str] = mapped_column(String, nullable=False)
 
 
@@ -176,6 +178,16 @@ class Team(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(
         String, nullable=False, default="ACTIVE", server_default="ACTIVE"
     )
+    # Pola hari kerja Senin..Minggu ('1' = kerja). Default Senin-Sabtu.
+    work_days: Mapped[str] = mapped_column(
+        String(7), nullable=False, default="1111110", server_default="1111110"
+    )
+
+    @property
+    def works_on(self) -> tuple[bool, ...]:
+        """Pola hari kerja sebagai tuple boolean indeks 0 = Senin."""
+        mask = self.work_days or "1111110"
+        return tuple(char == "1" for char in mask[:7].ljust(7, "1"))
 
 
 class ScopeWorkItem(TimestampMixin, Base):
@@ -223,7 +235,16 @@ class ScopeWorkItem(TimestampMixin, Base):
     weight_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
     installed_weight_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
     planned_weight_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    estimated_start_date: Mapped[date | None] = mapped_column(Date)
     estimated_end_date: Mapped[date | None] = mapped_column(Date)
+    # Snapshot jadwal saat Admin menekan "Simpan Baseline" (P1).
+    baseline_start_date: Mapped[date | None] = mapped_column(Date)
+    baseline_end_date: Mapped[date | None] = mapped_column(Date)
+    # Hasil CPM: total float (hari kerja) dan penanda jalur kritis.
+    total_float_days: Mapped[int | None] = mapped_column(Integer)
+    is_critical: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     scope: Mapped[Scope] = relationship(back_populates="items")
     work_item_type: Mapped[WorkItemType] = relationship()
@@ -234,6 +255,14 @@ class WorkItemTeamAssignment(Base):
     __table_args__ = (
         UniqueConstraint("scope_work_item_id", "team_id", name="uq_wita_pair"),
         Index("ix_wita_team_id", "team_id"),
+        CheckConstraint(
+            "daily_plan IS NULL OR daily_plan > 0", name="ck_wita_daily_plan"
+        ),
+        CheckConstraint(
+            "planned_start_date IS NULL OR planned_end_date IS NULL "
+            "OR planned_start_date <= planned_end_date",
+            name="ck_wita_date_order",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -243,6 +272,10 @@ class WorkItemTeamAssignment(Base):
     team_id: Mapped[int] = mapped_column(
         ForeignKey("teams.id", ondelete="RESTRICT"), nullable=False
     )
+    # Override produksi tim ini; NULL = ikut ScopeWorkItem.daily_plan_per_team.
+    daily_plan: Mapped[int | None] = mapped_column(Integer)
+    planned_start_date: Mapped[date | None] = mapped_column(Date)
+    planned_end_date: Mapped[date | None] = mapped_column(Date)
 
 
 class DailyPlanBucket(Base):
@@ -285,3 +318,61 @@ class ProjectCalendarException(TimestampMixin, Base):
     calendar_date: Mapped[date] = mapped_column(Date, nullable=False, unique=True)
     day_type: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str | None] = mapped_column(String)
+
+
+class DailyProgress(Base):
+    """Realisasi harian per item per tim (P2).
+
+    ``ScopeWorkItem.installed_to_date`` tetap menjadi volume cut-off (opening);
+    volume terpasang efektif = cut-off + Σ kolom ``qty`` di tabel ini.
+    """
+
+    __tablename__ = "daily_progress"
+    __table_args__ = (
+        UniqueConstraint(
+            "scope_work_item_id", "team_id", "progress_date", name="uq_progress_triple"
+        ),
+        CheckConstraint("qty > 0", name="ck_progress_qty"),
+        Index("ix_progress_item_date", "scope_work_item_id", "progress_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scope_work_item_id: Mapped[int] = mapped_column(
+        ForeignKey("scope_work_items.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[int] = mapped_column(
+        ForeignKey("teams.id", ondelete="RESTRICT"), nullable=False
+    )
+    progress_date: Mapped[date] = mapped_column(Date, nullable=False)
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    note: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, server_default=func.now()
+    )
+
+
+class ItemDependency(Base):
+    """Ketergantungan antar item eksplisit (P3), menggantikan estafet implisit."""
+
+    __tablename__ = "item_dependencies"
+    __table_args__ = (
+        UniqueConstraint("predecessor_id", "successor_id", name="uq_dep_pair"),
+        CheckConstraint("dep_type IN ('FS', 'SS', 'FF', 'SF')", name="ck_dep_type"),
+        CheckConstraint("lag_days >= 0", name="ck_dep_lag"),
+        CheckConstraint("predecessor_id <> successor_id", name="ck_dep_self"),
+        Index("ix_dep_successor", "successor_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    predecessor_id: Mapped[int] = mapped_column(
+        ForeignKey("scope_work_items.id", ondelete="CASCADE"), nullable=False
+    )
+    successor_id: Mapped[int] = mapped_column(
+        ForeignKey("scope_work_items.id", ondelete="CASCADE"), nullable=False
+    )
+    dep_type: Mapped[str] = mapped_column(
+        String, nullable=False, default="FS", server_default="FS"
+    )
+    lag_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )

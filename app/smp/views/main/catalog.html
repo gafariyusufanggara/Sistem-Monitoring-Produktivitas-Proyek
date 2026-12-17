@@ -1,56 +1,51 @@
 {% extends "main/shell.html" %}
+{% from 'main/_planning_controls.html' import icon, dialog_close, dialog_cancel, dialog_save %}
 {% block title %}Tim &amp; Item Pekerjaan{% endblock %}
 {% block content %}
-<section class="view" aria-labelledby="catalog-title">
+<section class="view planning-group catalog-workspace" aria-labelledby="catalog-title">
   <header class="planning-header">
     <div class="planning-heading">
       <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-database"/></svg></span>
       <h1 id="catalog-title">Tim &amp; Item Pekerjaan</h1>
-      <p>Kelola tim pelaksana dan jenis item yang menjadi dasar penjadwalan serta pembobotan otomatis proyek.</p>
+      <p>Kelola tim pelaksana dan jenis item pekerjaan untuk rencana kerja.</p>
     </div>
   </header>
 
   {% if locked %}
-  <p class="notice notice-warning" role="status">Baseline terkunci. Data tersedia untuk dibaca, tetapi tidak dapat diubah.</p>
+  <div class="notice notice-warning" role="status">
+    <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"/></svg></span>
+    <p>Baseline terkunci. Katalog hanya bisa dilihat.</p>
+  </div>
   {% endif %}
 
-  <div class="cat-stats" aria-label="Ringkasan katalog tim dan jenis item">
-    <article class="kpi">
-      <span class="kpi-label">Tim aktif</span>
-      <div class="kpi-body">
-        <div class="kpi-value">{{ stats.active_teams }} <span class="kpi-unit">tim</span></div>
-        <div class="kpi-sub">{{ stats.active_people }} personel di tim aktif</div>
-      </div>
-    </article>
-    <article class="kpi">
-      <span class="kpi-label">Tim nonaktif</span>
-      <div class="kpi-body">
-        <div class="kpi-value">{{ stats.inactive_teams }} <span class="kpi-unit">tim</span></div>
-        <div class="kpi-sub">{% if stats.inactive_teams %}Tidak dijadwalkan saat ini{% else %}Semua tim aktif{% endif %}</div>
-      </div>
-    </article>
-    <article class="kpi">
-      <span class="kpi-label">Jenis item</span>
-      <div class="kpi-body">
-        <div class="kpi-value">{{ stats.types }} <span class="kpi-unit">jenis</span></div>
-        <div class="kpi-sub">{{ stats.used_types }} jenis dipakai di rencana</div>
-      </div>
-    </article>
-    <article class="kpi">
-      <span class="kpi-label">Tim teralokasi</span>
-      <div class="kpi-body">
-        <div class="kpi-value">{{ stats.allocated_teams }} <span class="kpi-unit">tim</span></div>
-        <div class="kpi-sub">{{ stats.allocated_percent }}% tim punya penugasan</div>
-      </div>
-    </article>
-  </div>
+  <dl class="kpi-grid catalog-summary" aria-label="Ringkasan katalog">
+    <div class="kpi">
+      <dt class="kpi-label">Tim aktif</dt>
+      <dd class="kpi-value">{{ stats.active_teams }} <span class="kpi-unit">tim</span></dd>
+      <dd class="kpi-sub">{{ stats.active_people }} personel</dd>
+    </div>
+    <div class="kpi">
+      <dt class="kpi-label">Tim nonaktif</dt>
+      <dd class="kpi-value">{{ stats.inactive_teams }} <span class="kpi-unit">tim</span></dd>
+    </div>
+    <div class="kpi">
+      <dt class="kpi-label">Jenis item pekerjaan</dt>
+      <dd class="kpi-value">{{ stats.types }} <span class="kpi-unit">jenis</span></dd>
+      <dd class="kpi-sub">{{ stats.used_types }} dipakai di cakupan</dd>
+    </div>
+    <div class="kpi">
+      <dt class="kpi-label">Tim dengan penugasan</dt>
+      <dd class="kpi-value">{{ stats.allocated_teams }} <span class="kpi-unit">tim</span></dd>
+      <dd class="kpi-sub">{{ stats.allocated_percent }}% dari seluruh tim</dd>
+    </div>
+  </dl>
 
   <section class="cat-surface" aria-labelledby="catalog-surface-title">
     <h2 id="catalog-surface-title" class="sr-only">Katalog proyek</h2>
     <div class="cat-surface-head">
       <div class="rtabs" role="tablist" aria-label="Pilih daftar katalog">
-        <button id="catalogTeamsTab" class="rtab" type="button" role="tab" data-panel-target="Teams" aria-controls="catalogTeams" aria-selected="{{ 'true' if panel == 'Teams' else 'false' }}" tabindex="{{ '0' if panel == 'Teams' else '-1' }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-users"/></svg>Tim</button>
-        <button id="catalogTypesTab" class="rtab" type="button" role="tab" data-panel-target="Types" aria-controls="catalogTypes" aria-selected="{{ 'true' if panel == 'Types' else 'false' }}" tabindex="{{ '0' if panel == 'Types' else '-1' }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg>Jenis Item</button>
+        <button id="catalogTeamsTab" class="rtab" type="button" role="tab" data-panel-target="Teams" aria-controls="catalogTeams" aria-selected="{{ 'true' if panel == 'Teams' else 'false' }}" tabindex="{{ '0' if panel == 'Teams' else '-1' }}">{{ icon('users') }}Tim</button>
+        <button id="catalogTypesTab" class="rtab" type="button" role="tab" data-panel-target="Types" aria-controls="catalogTypes" aria-selected="{{ 'true' if panel == 'Types' else 'false' }}" tabindex="{{ '0' if panel == 'Types' else '-1' }}">{{ icon('layers') }}Jenis Item Pekerjaan</button>
       </div>
     </div>
 
@@ -58,7 +53,7 @@
       <div class="cat-toolbar">
         <div class="plan-search">
           <label for="teamSearch">Cari tim</label>
-          <input id="teamSearch" type="search" class="input" placeholder="Nama, kode, atau tugas utama" autocomplete="off" data-filter="teams">
+          <input id="teamSearch" type="search" class="input" placeholder="Nama, kode, atau spesialisasi" autocomplete="off" data-filter="teams">
         </div>
         <div class="field cat-tool-field">
           <label for="teamStatus">Status</label>
@@ -68,16 +63,17 @@
             <option value="INACTIVE">Nonaktif</option>
           </select>
         </div>
-        <p id="teamCount" class="card-meta" role="status">{{ teams|length }} dari {{ teams|length }} tim</p>
-        {% if not locked %}<button class="btn btn-primary" type="button" data-open-modal="team"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah Tim</button>{% endif %}
+        {% if not locked %}<button class="btn btn-primary" type="button" data-open-modal="team">{{ icon('plus') }}Tambah Tim</button>{% endif %}
       </div>
+      <p id="teamCount" class="card-meta catalog-results" role="status">{{ teams|length }} tim</p>
       <ul id="teamGrid" class="catalog-grid" aria-label="Daftar tim pelaksana">
         {% for team in teams %}
-        <li class="catalog-card" data-catalog-row data-search="{{ (team.name ~ ' ' ~ team.code ~ ' ' ~ team.primary_type_name)|lower }}" data-status="{{ team.status }}">
+        <li class="catalog-card" data-kind="team" data-catalog-row data-search="{{ (team.name ~ ' ' ~ team.code ~ ' ' ~ team.primary_type_name)|lower }}" data-status="{{ team.status }}">
           <div class="catalog-card-head">
             <div class="catalog-card-title">
               <h3>{{ team.name }}</h3>
-              <span class="cat-code mono-num">{{ team.code }}</span>
+              <span class="code-chip" title="Kode unik tim"><span class="sr-only">Kode tim </span><span class="code-chip-label" aria-hidden="true">Kode</span><span class="code-chip-value" aria-hidden="true">{{ team.code }}</span></span>
+              <p class="catalog-card-sub">{{ 'Spesialisasi: ' ~ team.primary_type_name if team.primary_type_name else 'Tanpa spesialisasi' }}</p>
             </div>
             <div class="catalog-card-tools">
               <span class="badge {% if team.status == 'ACTIVE' %}badge-success{% else %}badge-outline{% endif %}">{{ 'Aktif' if team.status == 'ACTIVE' else 'Nonaktif' }}</span>
@@ -85,88 +81,86 @@
               <div class="kebab-wrap">
                 <button class="btn btn-ghost btn-sm kebab" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Kelola {{ team.name }}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
                 <div class="kebab-menu" role="menu" hidden>
-                  <button class="kebab-item" type="button" role="menuitem" data-edit-team="{{ team.id }}">Edit</button>
-                  {% if team.allocation_count %}<span class="catalog-menu-note">Lepaskan alokasi sebelum menghapus.</span>{% else %}<button class="kebab-item danger" type="button" role="menuitem" data-delete-team="{{ team.id }}">Hapus</button>{% endif %}
+                  <button class="kebab-item" type="button" role="menuitem" tabindex="-1" data-edit-team="{{ team.id }}">{{ icon('edit') }}Edit</button>
+                  {% if team.allocation_count %}<span class="catalog-menu-note" role="presentation">Tim masih ditugaskan ke item pekerjaan.</span>{% else %}<button class="kebab-item danger" type="button" role="menuitem" tabindex="-1" data-delete-team="{{ team.id }}">{{ icon('trash') }}Hapus</button>{% endif %}
                 </div>
               </div>
               {% endif %}
             </div>
           </div>
-          <p class="catalog-card-sub">Tugas utama · {{ team.primary_type_name or 'Tanpa spesialisasi' }}</p>
           <dl class="catalog-card-meta">
             <div><dt>Personel</dt><dd>{{ team.headcount }} orang</dd></div>
-            <div><dt>Alokasi</dt><dd>{{ team.allocation_count }} item</dd></div>
+            <div><dt>Ditugaskan ke</dt><dd>{{ team.allocation_count }} item pekerjaan</dd></div>
+            <div><dt>Hari kerja</dt><dd>{{ team.work_days_label }}</dd></div>
           </dl>
         </li>
         {% else %}
-        <li class="catalog-empty"><strong>Belum ada tim</strong><span>Gunakan Tambah Tim untuk membuat tim pertama.</span></li>
+        <li class="catalog-empty"><strong>Belum ada tim</strong>{% if not locked %}<span>Pilih Tambah Tim.</span>{% endif %}</li>
         {% endfor %}
-        <li id="teamFilterEmpty" class="catalog-empty" hidden><strong>Tidak ada tim yang cocok</strong><span>Ubah pencarian atau filter status.</span></li>
+        <li id="teamFilterEmpty" class="catalog-empty" hidden><strong>Tidak ada tim yang cocok</strong><span>Ubah pencarian atau filter.</span></li>
       </ul>
     </div>
 
     <div id="catalogTypes" class="cat-panel" role="tabpanel" aria-labelledby="catalogTypesTab"{% if panel != 'Types' %} hidden{% endif %}>
       <div class="cat-toolbar">
         <div class="plan-search">
-          <label for="typeSearch">Cari jenis item</label>
-          <input id="typeSearch" type="search" class="input" placeholder="Nama atau satuan" autocomplete="off" data-filter="types-search">
+          <label for="typeSearch">Cari jenis item pekerjaan</label>
+          <input id="typeSearch" type="search" class="input" placeholder="Nama, kode, atau satuan" autocomplete="off" data-filter="types-search">
         </div>
         <div class="field cat-tool-field">
-          <label for="typeStatus">Status</label>
+          <label for="typeStatus">Pemakaian di cakupan</label>
           <select id="typeStatus" class="input" data-filter="type-status">
-            <option value="">Semua status</option>
-            <option value="USED">Dipakai di rencana</option>
+            <option value="">Semua jenis item pekerjaan</option>
+            <option value="USED">Dipakai</option>
             <option value="UNUSED">Belum dipakai</option>
           </select>
         </div>
-        <p id="typeCount" class="card-meta" role="status">{{ types|length }} dari {{ types|length }} jenis item</p>
-        {% if not locked %}<button class="btn btn-primary" type="button" data-open-modal="type"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah Jenis Item</button>{% endif %}
+        {% if not locked %}<button class="btn btn-primary" type="button" data-open-modal="type">{{ icon('plus') }}Tambah Jenis Item Pekerjaan</button>{% endif %}
       </div>
+      <p id="typeCount" class="card-meta catalog-results" role="status">{{ types|length }} jenis item pekerjaan</p>
       <ul id="typeGrid" class="catalog-grid" aria-label="Daftar jenis item pekerjaan">
         {% for item in types %}
-        <li class="catalog-card" data-catalog-row data-search="{{ (item.name ~ ' ' ~ item.uom)|lower }}" data-status="{{ 'USED' if item.item_count else 'UNUSED' }}">
+        <li class="catalog-card" data-kind="type" data-catalog-row data-search="{{ (item.name ~ ' ' ~ item.code ~ ' ' ~ item.uom)|lower }}" data-status="{{ 'USED' if item.item_count else 'UNUSED' }}">
           <div class="catalog-card-head">
             <div class="catalog-card-title">
               <h3>{{ item.name }}</h3>
-              <span class="cat-code mono-num">{{ item.code }}</span>
+              <span class="code-chip" title="Kode unik item"><span class="sr-only">Kode jenis item pekerjaan </span><span class="code-chip-label" aria-hidden="true">Kode</span><span class="code-chip-value" aria-hidden="true">{{ item.code }}</span></span>
             </div>
             <div class="catalog-card-tools">
-              <span class="badge {% if item.item_count %}badge-primary{% else %}badge-outline{% endif %}">{{ 'Dipakai' if item.item_count else 'Belum dipakai' }}</span>
+              <span class="badge {% if item.item_count %}badge-primary{% else %}badge-outline{% endif %}">{{ 'Dipakai di cakupan' if item.item_count else 'Belum dipakai' }}</span>
               {% if locked %}<span class="cat-readonly">Hanya baca</span>{% else %}
               <div class="kebab-wrap">
-                <button class="btn btn-ghost btn-sm kebab" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Kelola {{ item.name }}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
+                <button class="btn btn-ghost btn-sm kebab" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Kelola {{ item.name }} ({{ item.code }})"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
                 <div class="kebab-menu" role="menu" hidden>
-                  <button class="kebab-item" type="button" role="menuitem" data-edit-type="{{ item.id }}">Edit</button>
-                  {% if item.item_count or item.team_count %}<span class="catalog-menu-note">Jenis item masih dipakai.</span>{% elif types|length <= 1 %}<span class="catalog-menu-note">Minimal satu jenis item harus tersedia.</span>{% else %}<button class="kebab-item danger" type="button" role="menuitem" data-delete-type="{{ item.id }}">Hapus</button>{% endif %}
+                  <button class="kebab-item" type="button" role="menuitem" tabindex="-1" data-edit-type="{{ item.id }}">{{ icon('edit') }}Edit</button>
+                  {% if item.item_count %}<span class="catalog-menu-note" role="presentation">Masih dipakai di cakupan.</span>{% elif item.team_count %}<span class="catalog-menu-note" role="presentation">Masih jadi spesialisasi tim.</span>{% elif types|length <= 1 %}<span class="catalog-menu-note" role="presentation">Minimal satu jenis item pekerjaan harus tersedia.</span>{% else %}<button class="kebab-item danger" type="button" role="menuitem" tabindex="-1" data-delete-type="{{ item.id }}">{{ icon('trash') }}Hapus</button>{% endif %}
                 </div>
               </div>
               {% endif %}
             </div>
           </div>
-          <p class="catalog-card-sub">Satuan · {{ item.uom }}</p>
           <dl class="catalog-card-meta">
-            <div><dt>Volume target</dt><dd>{{ item.qty_total|idnum }}</dd></div>
-            <div><dt>Pemakaian</dt><dd>{{ item.item_count }} item</dd></div>
+            <div><dt>Satuan ukur</dt><dd>{{ item.uom }}</dd></div>
+            <div><dt>Dipakai di</dt><dd>{{ item.item_count }} cakupan</dd></div>
           </dl>
         </li>
         {% else %}
-        <li class="catalog-empty"><strong>Belum ada jenis item</strong><span>Gunakan Tambah Jenis Item untuk mengisi katalog.</span></li>
+        <li class="catalog-empty"><strong>Belum ada jenis item pekerjaan</strong>{% if not locked %}<span>Pilih Tambah Jenis Item Pekerjaan.</span>{% endif %}</li>
         {% endfor %}
-        <li id="typeFilterEmpty" class="catalog-empty" hidden><strong>Tidak ada jenis item yang cocok</strong><span>Coba cari dengan nama atau satuan lain.</span></li>
+        <li id="typeFilterEmpty" class="catalog-empty" hidden><strong>Tidak ada jenis item pekerjaan yang cocok</strong><span>Ubah pencarian atau filter.</span></li>
       </ul>
     </div>
   </section>
 </section>
 
 {% if not locked %}
-<dialog id="teamModal" class="modal-backdrop setup-modal" aria-labelledby="teamTitle" aria-describedby="teamTitleSub"{% if modal == 'team' %} data-open{% endif %}>
+<dialog id="teamModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="teamTitle"{% if modal == 'team' %} data-open{% endif %}>
   <div class="modal-card">
     <div class="modal-head light">
       <div>
         <h3 id="teamTitle">{{ 'Edit Tim' if editing_id and modal == 'team' else 'Tambah Tim' }}</h3>
-        <p id="teamTitleSub">Atur identitas dan ketersediaan tim untuk penugasan.</p>
       </div>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      {{ dialog_close() }}
     </div>
     <form id="teamForm" class="modal-body" method="post" action="{{ url_for('catalog.update_team', team_id=editing_id) if editing_id and modal == 'team' else url_for('catalog.create_team') }}" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -189,14 +183,14 @@
       </div>
       <div class="setup-form-grid">
         <div class="field">
-          <label for="teamPrimaryType">Tugas utama</label>
-          <select id="teamPrimaryType" name="primary_type_id" class="input">
+          <label for="teamPrimaryType">Spesialisasi (opsional)</label>
+          <select id="teamPrimaryType" name="primary_type_id" class="input" aria-describedby="teamPrimaryTypeHint">
             <option value="">Tanpa spesialisasi</option>
             {% for option in type_options %}
-            <option value="{{ option.id }}"{% if form.get('primary_type_id') == option.id|string %} selected{% endif %}>{{ option.name }}</option>
+            <option value="{{ option.id }}"{% if form.get('primary_type_id') == option.id|string %} selected{% endif %}>{{ option.name }} ({{ option.code }})</option>
             {% endfor %}
           </select>
-          <p class="hint">Tidak membatasi penugasan lintas jenis item.</p>
+          <p class="hint" id="teamPrimaryTypeHint">Tim tetap bisa menangani jenis item pekerjaan lain.</p>
         </div>
         <div class="field">
           <label for="teamStatusInput">Status</label>
@@ -206,28 +200,47 @@
           </select>
         </div>
       </div>
+      <fieldset class="field workdays-field">
+        <legend>Hari kerja tim</legend>
+        <div class="workdays-grid">
+          {% set day_labels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] %}
+          {% set mask = form.get('work_days', '1111110') %}
+          {% for day_label in day_labels %}
+          <label class="workdays-option">
+            <input type="checkbox" name="work_day" value="{{ loop.index0 }}"{% if mask[loop.index0] == '1' %} checked{% endif %}>
+            <span>{{ day_label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <p class="hint">Jadwal mengikuti hari kerja tim. Minggu tetap libur proyek.</p>
+        <p class="field-error" id="teamWorkDaysErr"{% if not errors.get('work_days') %} hidden{% endif %}>{{ errors.get('work_days', '') }}</p>
+      </fieldset>
     </form>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
-      <button class="btn btn-primary" type="submit" form="teamForm">Simpan tim</button>
+      {{ dialog_cancel() }}
+      {{ dialog_save('teamForm', 'Simpan Tim') }}
     </div>
   </div>
 </dialog>
 
-<dialog id="typeModal" class="modal-backdrop setup-modal" aria-labelledby="typeTitle" aria-describedby="typeTitleSub"{% if modal == 'type' %} data-open{% endif %}>
+<dialog id="typeModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="typeTitle"{% if modal == 'type' %} data-open{% endif %}>
   <div class="modal-card">
     <div class="modal-head light">
       <div>
-        <h3 id="typeTitle">{{ 'Edit Jenis Item' if editing_id and modal == 'type' else 'Tambah Jenis Item' }}</h3>
-        <p id="typeTitleSub">Atur nama dan satuan ukur jenis item.</p>
+        <h3 id="typeTitle">{{ 'Edit Jenis Item Pekerjaan' if editing_id and modal == 'type' else 'Tambah Jenis Item Pekerjaan' }}</h3>
       </div>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      {{ dialog_close() }}
     </div>
     <form id="typeForm" class="modal-body" method="post" action="{{ url_for('catalog.update_type', type_id=editing_id) if editing_id and modal == 'type' else url_for('catalog.create_type') }}" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field">
-        <label for="typeName">Nama jenis item *</label>
-        <input id="typeName" name="name" class="input" required autofocus value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="typeNameErr"{% endif %}>
+        <label for="typeCode">Kode Unik Item *</label>
+        <input id="typeCode" name="code" class="input" required autofocus maxlength="40" placeholder="Contoh: PIP-01" value="{{ form.get('code', '') }}"{% if errors.get('code') %} aria-invalid="true" aria-describedby="typeCodeErr"{% endif %}>
+        <p class="field-error" id="typeCodeErr"{% if not errors.get('code') %} hidden{% endif %}>{{ errors.get('code', '') }}</p>
+      </div>
+      <div class="field">
+        <label for="typeName">Nama jenis item pekerjaan *</label>
+        <input id="typeName" name="name" class="input" required value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="typeNameErr"{% endif %}>
         <p class="field-error" id="typeNameErr"{% if not errors.get('name') %} hidden{% endif %}>{{ errors.get('name', '') }}</p>
       </div>
       <div class="field">
@@ -237,26 +250,27 @@
       </div>
     </form>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
-      <button class="btn btn-primary" type="submit" form="typeForm">Simpan jenis item</button>
+      {{ dialog_cancel() }}
+      {{ dialog_save('typeForm', 'Simpan Jenis Item Pekerjaan') }}
     </div>
   </div>
 </dialog>
 
-<dialog id="deleteModal" class="modal-backdrop setup-modal" aria-labelledby="deleteTitle" aria-describedby="deleteBody">
+<dialog id="deleteModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteBody deleteConsequence">
   <div class="modal-card">
     <div class="modal-head light">
       <div>
         <h3 id="deleteTitle">Hapus data</h3>
-        <p id="deleteBody">Data yang dihapus tidak dapat dikembalikan.</p>
+        <p id="deleteBody"></p>
+        <p id="deleteConsequence">Data yang dihapus tidak bisa dipulihkan.</p>
       </div>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      {{ dialog_close() }}
     </div>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
+      {{ dialog_cancel(true) }}
       <form id="deleteForm" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-danger" type="submit">Hapus</button>
+        <button class="btn btn-danger" type="submit">{{ icon('trash') }}Hapus</button>
       </form>
     </div>
   </div>

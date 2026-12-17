@@ -107,17 +107,28 @@
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           select(band.dataset.key, true);
-          rows.get(band.dataset.key)?.querySelector('[data-select-period]')?.focus({ preventScroll: true });
+          rows.get(band.dataset.key)?.querySelector('.matrix-period button')?.focus({ preventScroll: true });
         }
       });
     });
 
-    rows.forEach((row, key) => row.addEventListener('click', (event) => {
-      if (!event.target.closest('details')) select(key);
-    }));
+    rows.forEach((row, key) => {
+      const button = row.querySelector('.matrix-period button');
+      if (!button) return;
+      row.querySelector('.matrix-period-label').hidden = true;
+      button.hidden = false;
+      row.classList.add('matrix-period-selectable');
+      row.addEventListener('click', () => select(key));
 
-    const first = bands.find((band) => band.dataset.key);
-    if (first) select(first.dataset.key);
+      const panel = document.getElementById(`progress-plan-${key}`);
+      if (panel) {
+        panel.hidden = true;
+        button.addEventListener('click', () => {
+          panel.hidden = !panel.hidden;
+          button.setAttribute('aria-expanded', String(!panel.hidden));
+        });
+      }
+    });
   }
 
   // --- Ganti periode/area tanpa reload --------------------------------------

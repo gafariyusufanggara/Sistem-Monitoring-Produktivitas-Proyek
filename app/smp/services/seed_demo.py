@@ -94,9 +94,16 @@ def seed_demo(s: Session) -> dict[str, int]:
     if s.scalar(select(FacilityArea.id).limit(1)) is not None:
         raise SeedSkipped
 
+    type_ids: dict[str, int] = {}
+    existing_codes = set(s.scalars(select(WorkItemType.code)))
+    code_number = 0
     for name, uom in TYPES:
-        save_type(s, type_id=None, name=name, uom=uom)
-    type_ids = {t.name: t.id for t in s.scalars(select(WorkItemType))}
+        while True:
+            code_number += 1
+            code = f"WT-{code_number:02d}"
+            if code not in existing_codes:
+                break
+        type_ids[name] = save_type(s, type_id=None, code=code, name=name, uom=uom)
 
     for code, name, headcount, primary in TEAMS:
         save_team(
@@ -114,15 +121,12 @@ def seed_demo(s: Session) -> dict[str, int]:
     for name, description in AREAS:
         area_ids[name] = save_area(s, area_id=None, name=name, description=description)
 
-    sequence: dict[str, int] = {}
     for area_name, scope_name, items in SCOPES:
-        sequence[area_name] = sequence.get(area_name, 0) + 1
         scope_id = save_scope(
             s,
             scope_id=None,
             area_id=area_ids[area_name],
             name=scope_name,
-            sequence=sequence[area_name],
         )
         for item in items:
             save_item(
@@ -134,7 +138,6 @@ def seed_demo(s: Session) -> dict[str, int]:
                 installed_to_date=item.installed,
                 daily_plan_per_team=item.daily,
                 team_ids=[team_ids[code] for code in item.teams],
-                is_overridden=False,
                 planned_start_date=item.start,
             )
 

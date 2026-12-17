@@ -5,8 +5,8 @@
   <header class="ap-header">
     <div class="ap-heading">
       <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-hierarchy"/></svg></span>
-      <h1 id="areaPlanTitle">Rencana Area &amp; Estafet Cakupan</h1>
-      <p>Telusuri urutan cakupan di setiap Area fasilitas.</p>
+      <h1 id="areaPlanTitle">Rencana Area</h1>
+      <p>Telusuri cakupan dan item pekerjaan di setiap area fasilitas.</p>
     </div>
     <div class="ap-controls">
       <form class="ap-control" method="get" action="{{ url_for('web.area_plan') }}">
@@ -43,7 +43,7 @@
     <div class="view-head card-head">
       <div>
         <h2 id="apChartTitle" class="card-title">Peta Hierarki Area &amp; Cakupan {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
-        <p id="apChartSub" class="card-sub">Ikuti urutan cakupan tiap area. Tabel di bawah memuat rincian yang sama.</p>
+        <p id="apChartSub" class="card-sub">Cakupan diurutkan menurut tanggal mulai. Pilih kartu untuk melihat item pekerjaan.</p>
       </div>
       <div class="toolbar">
         <button id="apExpandBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Buka diagram layar penuh"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-expand"/></svg>Layar Penuh</button>
@@ -60,15 +60,17 @@
                 <span>{{ area.scope_count }} cakupan</span>
               </div>
               {% if area.scopes %}
-              <ol class="ap-lane-track" role="list" aria-label="Urutan cakupan {{ area.name }}">
+              <ol class="ap-lane-track" role="list" aria-label="Cakupan area {{ area.name }}">
                 {% for scope in area.scopes %}
-                <li value="{{ scope.sequence }}">
-                  {% if not loop.first %}
-                  <span class="assignment-arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 9h13m-5-5 5 5-5 5"/></svg></span>
-                  {% endif %}
+                <li value="{{ loop.index }}">
                   <button type="button" class="ap-scope-node" data-scope-id="{{ scope.id }}" aria-haspopup="dialog">
-                    <span class="ap-node-order"><span class="sr-only">Urutan </span>{{ "%02d"|format(scope.sequence) }}</span>
-                    <span class="ap-node-text"><strong>{{ scope.name }}</strong><span>{{ scope.item_count }} item · {{ scope.team_count }} tim</span><span class="assignment-date">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</span></span>
+                    <span class="ap-node-order"><span class="sr-only">Urutan tampil </span>{{ "%02d"|format(loop.index) }}</span>
+                    <span class="ap-node-text">
+                      <strong>{{ scope.name }}</strong>
+                      <span class="ap-node-stats"><span>{{ scope.item_count }} item</span><span>{{ scope.team_count }} tim</span></span>
+                      <span>Durasi: {{ scope.workdays }} hari kerja</span>
+                      <span class="assignment-date">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</span>
+                    </span>
                   </button>
                 </li>
                 {% endfor %}
@@ -98,12 +100,11 @@
     </div>
   </dialog>
 
-  <dialog id="apScopeModal" class="modal-backdrop" aria-labelledby="apScopeModalTitle" aria-describedby="apScopeModalSub">
+  <dialog id="apScopeModal" class="modal-backdrop" aria-labelledby="apScopeModalTitle">
     <div class="modal-card ap-scope-modal">
       <div class="modal-head light">
         <div>
           <h3 id="apScopeModalTitle"></h3>
-          <p id="apScopeModalSub" class="ap-scope-sub"></p>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-action="close-scope" aria-label="Tutup detail cakupan"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>Tutup</button>
       </div>
@@ -139,30 +140,50 @@
     <section class="card ap-scopes" aria-labelledby="apScopeTitle">
       <div class="view-head card-head">
         <div>
-          <h2 id="apScopeTitle" class="card-title">Urutan Estafet Cakupan {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
-          <p class="card-sub">Setiap baris = satu cakupan beserta item pekerjaan di dalamnya.</p>
+          <h2 id="apScopeTitle" class="card-title">Daftar Cakupan {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
+          <p class="card-sub">Cakupan dikelompokkan menurut Area Fasilitas.</p>
         </div>
         <span id="apScopeBadge" class="card-meta">{{ view.scope_total }} cakupan</span>
       </div>
-      <div class="table-wrap ap-table-wrap" tabindex="0" role="region" aria-label="Tabel urutan estafet cakupan per area">
-        <table class="grid ap-table">
-          <caption class="sr-only">Urutan estafet cakupan per area</caption>
-          <thead><tr><th scope="col">Area</th><th scope="col" class="num">No.</th><th scope="col">Cakupan</th><th scope="col" class="num">Item</th><th scope="col" class="num">Bobot</th><th scope="col">Periode</th></tr></thead>
-          <tbody>
-            {% for area in view.areas %}
+      <div class="table-wrap ap-table-wrap" tabindex="0" role="region" aria-label="Daftar cakupan per Area Fasilitas">
+        <table class="grid ap-table" role="table">
+          <caption class="sr-only">Daftar cakupan per Area Fasilitas</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col" class="num">No.</th>
+              <th role="columnheader" scope="col">Cakupan</th>
+              <th role="columnheader" scope="col" class="num">Item Pekerjaan</th>
+              <th role="columnheader" scope="col" class="num">Bobot</th>
+              <th role="columnheader" scope="col">Periode</th>
+              <th role="columnheader" scope="col" class="num">Durasi</th>
+            </tr>
+          </thead>
+          {% for area in view.areas if area.scopes %}
+          <tbody class="ap-scope-group" role="rowgroup">
+            <tr role="row" class="ap-scope-group-head">
+              <th role="rowheader" scope="rowgroup" colspan="6">
+                <span data-ap-group-label>{{ area.name }}<span class="ap-table-sub">{{ area.scope_count }} cakupan</span></span>
+                <button type="button" class="ap-scope-toggle" aria-expanded="true" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                  <span class="ap-scope-group-name">{{ area.name }}</span>
+                  <span class="ap-table-sub">{{ area.scope_count }} cakupan</span>
+                </button>
+              </th>
+            </tr>
             {% for scope in area.scopes %}
-            <tr>
-              <td data-label="Area"><span class="flow-swatch" style="background:{{ area.color }};border-color:{{ area.color }}"></span>{{ area.name }}</td>
-              <td data-label="Urutan" class="num"><span class="ap-seq">{{ scope.sequence }}</span></td>
-              <td data-label="Cakupan"><strong>{{ scope.name }}</strong><span class="ap-table-sub">{% if scope.team_count %}{{ scope.team_count }} tim terlibat{% endif %}</span></td>
-              <td data-label="Item" class="num">{{ scope.item_count }}</td>
-              <td data-label="Bobot" class="num">{{ scope.weight_pct|pct }}%</td>
-              <td data-label="Periode">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</td>
+            <tr role="row" class="ap-scope-row">
+              <td role="cell" data-label="Urutan" class="num"><span class="ap-seq">{{ "%02d"|format(loop.index) }}</span></td>
+              <td role="cell" data-label="Cakupan"><strong>{{ scope.name }}</strong><span class="ap-table-sub">{% if scope.team_count %}{{ scope.team_count }} tim terlibat{% endif %}</span></td>
+              <td role="cell" data-label="Item Pekerjaan" class="num">{{ scope.item_count }}</td>
+              <td role="cell" data-label="Bobot" class="num">{{ scope.weight_pct|pct }}%</td>
+              <td role="cell" data-label="Periode">{% if scope.start %}{{ scope.start|tgl }}{% if scope.end and scope.end != scope.start %} – {{ scope.end|tgl }}{% endif %}{% else %}-{% endif %}</td>
+              <td role="cell" data-label="Durasi" class="num">{{ scope.workdays }} hari kerja</td>
             </tr>
             {% endfor %}
-            {% endfor %}
-            {% if not view.has_scopes %}<tr><td colspan="6" class="table-empty-cell">Belum ada cakupan pada filter area ini.</td></tr>{% endif %}
           </tbody>
+          {% else %}
+          <tbody role="rowgroup"><tr role="row"><td role="cell" colspan="6" class="table-empty-cell">Belum ada cakupan pada filter area ini.</td></tr></tbody>
+          {% endfor %}
         </table>
       </div>
     </section>

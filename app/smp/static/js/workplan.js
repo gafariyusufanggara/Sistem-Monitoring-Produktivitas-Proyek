@@ -7,6 +7,12 @@ function initTaskModal(items) {
   const title = document.getElementById('taskModalTitle');
   const sub = document.getElementById('taskModalSub');
   const body = document.getElementById('taskModalBody');
+  const teamTitle = document.getElementById('taskDetailAssignmentTitle');
+  const cross = document.getElementById('taskDetailCross');
+  const allocation = document.getElementById('taskDetailAllocation');
+  const summary = document.getElementById('taskDetailItem');
+  const otherTeams = document.getElementById('taskDetailOtherTeams');
+  const teamList = otherTeams.querySelector('ul');
   const byId = new Map(items.map((item) => [String(item.id), item]));
 
   const row = (label, value) => {
@@ -22,53 +28,51 @@ function initTaskModal(items) {
   document.querySelectorAll('.assignment-task[data-task-id]').forEach((button) => {
     button.addEventListener('click', () => {
       const item = byId.get(button.dataset.taskId);
-      if (!item) return;
-      title.textContent = `${item.scope} — ${item.type}`;
-      sub.textContent = `${item.area} · ${item.startLabel} – ${item.endLabel}`;
-
-      const grid = document.createElement('dl');
-      grid.className = 'item-preview-grid task-detail-grid';
-      grid.append(
-        row('Cakupan', item.scope),
-        row('Jenis pekerjaan', item.type),
-        row('Area fasilitas', item.area),
-        row('Periode', `${item.startLabel} – ${item.endLabel}`),
-        row('Durasi', `${item.duration} hari kerja`),
-        row('Sisa volume', `${item.remaining} ${item.uom}`),
-        row('Kapasitas harian', `${item.capacity} ${item.uom}/hari`),
-        row(
-          'Status',
-          `${item.chained ? 'Estafet otomatis' : 'Jadwal manual'}${item.cross ? ' · Lintas spesialisasi' : ''}`,
-        ),
+      const team = item?.teams.find((entry) => String(entry.teamId) === button.dataset.team);
+      if (!team) return;
+      title.textContent = item.scope;
+      sub.textContent = `${item.area} · ${item.type}`;
+      teamTitle.textContent = team.name;
+      cross.hidden = !team.cross;
+      allocation.replaceChildren(
+        row('Periode tim', team.period),
+        row('Hari kerja tim', `${team.days} hari`),
+        row('Volume terjadwal tim', `${team.qty} ${item.uom}`),
       );
-      const itemSection = document.createElement('section');
-      itemSection.className = 'item-preview-section';
-      const itemTitle = document.createElement('h4');
-      itemTitle.textContent = 'Item pekerjaan';
-      itemSection.append(itemTitle, grid);
+      summary.replaceChildren(
+        row('Status penjadwalan', item.finishLabel ? 'Terjadwal penuh' : 'Belum terjadwal penuh'),
+        row('Estimasi selesai pekerjaan', item.finishLabel || 'Belum tersedia'),
+        row('Sisa volume pekerjaan', `${item.remaining} ${item.uom}`),
+        row('Kapasitas nominal gabungan', `${item.capacity} ${item.uom}/hari`),
+        ...(item.unallocated !== '0' ? [row('Volume belum terjadwal', `${item.unallocated} ${item.uom}`)] : []),
+      );
 
-      const teamSection = document.createElement('section');
-      teamSection.className = 'item-preview-section';
-      const teamTitle = document.createElement('h4');
-      teamTitle.textContent = 'Tim pelaksana';
-      const teams = document.createElement('div');
-      teams.className = 'gantt-detail-teams';
-      (item.teams || []).forEach((team) => {
-        const badge = document.createElement('span');
-        badge.className = `badge ${team.cross ? 'badge-warning' : 'badge-primary'}`;
-        badge.textContent = `${team.name} · ${team.headcount} orang`;
-        teams.append(badge);
-      });
-      teamSection.append(teamTitle, teams);
-
-      body.replaceChildren(itemSection, teamSection);
+      const others = item.teams.filter((entry) => entry.teamId !== team.teamId);
+      otherTeams.hidden = !others.length;
+      teamList.replaceChildren(...others.map((entry) => {
+        const li = document.createElement('li');
+        const name = document.createElement('strong');
+        name.textContent = entry.name;
+        const meta = document.createElement('span');
+        meta.textContent = `${entry.period} · ${entry.days} hari kerja · ${entry.qty} ${item.uom}`;
+        li.append(name, meta);
+        if (entry.cross) {
+          const badge = document.createElement('span');
+          badge.className = 'badge badge-warning-subtle';
+          badge.textContent = 'Lintas spesialisasi';
+          li.append(badge);
+        }
+        return li;
+      }));
       modal.showModal();
+      const heading = title.parentElement;
+      heading.removeAttribute('tabindex');
+      if (heading.scrollHeight > heading.clientHeight) heading.tabIndex = 0;
+      heading.scrollTop = 0;
+      body.scrollTop = 0;
     });
   });
 
-  modal
-    .querySelector('[data-action="close-task"]')
-    .addEventListener('click', () => modal.close());
   modal.addEventListener('click', (event) => {
     if (event.target === modal) modal.close();
   });
@@ -128,7 +132,7 @@ function initWorkPlan() {
   const WEEKDAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
   const offDates = new Set(data.off || []);
   const dayMs = 86400000;
-  let zoom = 'MONTH';
+  let zoom = 'WEEK';
   let selectedId = null;
 
   const parse = (iso) => {
@@ -137,6 +141,8 @@ function initWorkPlan() {
   };
   const toIso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const conflictDateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
+  const conflictLabel = (item) => item.conflictDates?.length ? `Bentrok: ${item.conflictDates.length} hari` : '';
   const el = (name, attrs = {}, text) => {
     const node = document.createElementNS(NS, name);
     Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
@@ -163,6 +169,7 @@ function initWorkPlan() {
     ['Lintas spesialisasi', 'var(--warning)'],
     ['Hari nonkerja', 'var(--outline-variant)'],
     ['Hari ini', 'var(--error)'],
+    ...(items.some((item) => item.conflictDates?.length) ? [['Tanggal bentrok', 'var(--error-strong)']] : []),
   ].forEach(([label, color]) => {
     const item = document.createElement('span');
     const swatch = document.createElement('i');
@@ -176,7 +183,7 @@ function initWorkPlan() {
   const zoomGroup = document.createElement('div');
   zoomGroup.className = 'gran-group';
   zoomGroup.setAttribute('role', 'group');
-  zoomGroup.setAttribute('aria-label', 'Skala waktu Linimasa Estafet');
+  zoomGroup.setAttribute('aria-label', 'Skala waktu Linimasa Tim');
   const zoomLabels = { DAY: 'Harian', WEEK: 'Mingguan', MONTH: 'Bulanan' };
   const zoomButtons = {};
   Object.keys(ZOOM).forEach((key) => {
@@ -205,7 +212,7 @@ function initWorkPlan() {
   labels.className = 'gantt-labels';
   const labelsHead = document.createElement('div');
   labelsHead.className = 'gantt-labels-head';
-  labelsHead.textContent = 'Cakupan & Item';
+  labelsHead.textContent = 'Tim';
   const labelsList = document.createElement('div');
   labelsList.className = 'gantt-labels-list';
   labels.append(labelsHead, labelsList);
@@ -214,7 +221,7 @@ function initWorkPlan() {
   scroll.className = 'gantt-scroll';
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Linimasa pekerjaan');
+  scroll.setAttribute('aria-label', 'Linimasa penugasan tim');
   const axis = document.createElement('div');
   axis.className = 'gantt-axis';
   const bars = document.createElement('div');
@@ -222,9 +229,12 @@ function initWorkPlan() {
   scroll.append(axis, bars);
   body.append(labels, scroll);
 
-  const detail = document.createElement('div');
+  const detail = document.createElement('section');
   detail.className = 'gantt-detail';
-  detail.setAttribute('role', 'status');
+  detail.setAttribute('aria-labelledby', 'workplan-detail-title');
+  const selectionStatus = document.createElement('p');
+  selectionStatus.className = 'sr-only';
+  selectionStatus.setAttribute('role', 'status');
   detail.hidden = true;
 
   const tip = document.createElement('div');
@@ -232,7 +242,7 @@ function initWorkPlan() {
   tip.setAttribute('role', 'tooltip');
   tip.hidden = true;
 
-  shell.append(head, body, detail, tip);
+  shell.append(head, body, selectionStatus, detail, tip);
   box.append(shell);
 
   const barById = new Map();
@@ -240,8 +250,8 @@ function initWorkPlan() {
   const rowById = new Map();
   const table = document.querySelector('.tl-table-wrap');
   const tableRows = new Map();
-  document.querySelectorAll('.tl-table tbody tr[data-key]').forEach((row) => {
-    const key = row.dataset.key;
+  document.querySelectorAll('.tl-table tbody tr[data-assignment]').forEach((row) => {
+    const key = row.dataset.assignment;
     if (!tableRows.has(key)) tableRows.set(key, []);
     tableRows.get(key).push(row);
   });
@@ -259,17 +269,18 @@ function initWorkPlan() {
     tip.style.top = `${top}px`;
   }
 
+  const allocationPeriod = (item) => item.start === item.end
+    ? item.startLabel : `${item.startLabel} – ${item.endLabel}`;
+
   function showTip(item, x, y) {
     tip.replaceChildren();
     const title = document.createElement('strong');
     title.textContent = `${item.scope} — ${item.type}`;
-    const teams = item.teams.map((team) => `${team.name} (${team.headcount})`).join(', ') || '-';
     const lines = [
       item.area,
-      `${item.startLabel} → ${item.endLabel}`,
-      `${item.duration} hari kerja · ${item.remaining} ${item.uom} sisa`,
-      `Tim: ${teams}`,
-      `Kapasitas: ${item.capacity} ${item.uom}/hari`,
+      `${item.teamNames} · ${allocationPeriod(item)}`,
+      `${item.duration} hari kerja · ${item.allocated} ${item.uom} terjadwal`,
+      ...(conflictLabel(item) ? [conflictLabel(item)] : []),
     ];
     tip.append(title);
     lines.forEach((line, index) => {
@@ -287,46 +298,47 @@ function initWorkPlan() {
 
   function renderDetail(item) {
     detail.replaceChildren();
-    if (!item) {
-      detail.hidden = true;
-      return;
-    }
+    detail.hidden = !item;
+    const conflict = item ? conflictLabel(item) : '';
+    detail.classList.toggle('has-conflict', Boolean(conflict));
+    selectionStatus.textContent = item
+      ? `Rincian penugasan ${item.teamNames} ditampilkan.${conflict ? ` ${conflict}.` : ''}` : '';
+    if (!item) return;
+
     const main = document.createElement('div');
     main.className = 'gantt-detail-main';
     const title = document.createElement('strong');
+    title.id = 'workplan-detail-title';
     title.textContent = `${item.scope} — ${item.type}`;
     const meta = document.createElement('span');
-    meta.textContent = `${item.area} · ${item.uom} · ${item.chained ? 'Estafet otomatis' : 'Manual'}`;
+    meta.textContent = `${item.area} · ${item.teamNames}`;
     main.append(title, meta);
 
     const stats = document.createElement('div');
     stats.className = 'gantt-detail-stats';
-    [
-      ['Periode', `${item.startLabel} – ${item.endLabel}`],
-      ['Durasi', `${item.duration} hari kerja`],
-      ['Sisa Qty', `${item.remaining} ${item.uom}`],
-      ['Kapasitas', `${item.capacity} ${item.uom}/hari`],
-    ].forEach(([label, value]) => {
+    const hasShortfall = item.unallocated !== '0';
+    const entries = [
+      ['Periode tim', allocationPeriod(item)],
+      ['Hari kerja tim', `${item.duration} hari`],
+      ['Volume terjadwal tim', `${item.allocated} ${item.uom}`],
+      ['Estimasi selesai pekerjaan', item.finishLabel || 'Belum tersedia'],
+    ];
+    if (hasShortfall) entries.push(['Volume pekerjaan belum terjadwal', `${item.unallocated} ${item.uom}`]);
+    if (conflict) {
+      const dates = item.conflictDates.map((day) => conflictDateFormat.format(parse(day)));
+      entries.push([conflict, dates.join(', '), true]);
+    }
+    for (const [label, value, isConflict] of entries) {
       const cell = document.createElement('div');
-      const small = document.createElement('span');
-      small.textContent = label;
-      const strong = document.createElement('strong');
-      strong.textContent = value;
-      cell.append(small, strong);
+      if (isConflict) cell.className = 'gantt-detail-conflict';
+      const term = document.createElement('span');
+      const definition = document.createElement('strong');
+      term.textContent = label;
+      definition.textContent = value;
+      cell.append(term, definition);
       stats.append(cell);
-    });
-
-    const teams = document.createElement('div');
-    teams.className = 'gantt-detail-teams';
-    item.teams.forEach((team) => {
-      const badge = document.createElement('span');
-      badge.className = `badge ${team.cross ? 'badge-warning' : 'badge-primary'}`;
-      badge.textContent = `${team.name} · ${team.headcount} orang`;
-      teams.append(badge);
-    });
-
-    detail.append(main, stats, teams);
-    detail.hidden = false;
+    }
+    detail.append(main, stats);
   }
 
   function select(id) {
@@ -338,7 +350,11 @@ function initWorkPlan() {
       bar.setAttribute('stroke-width', active ? 2 : 0);
     });
     rowById.forEach((row, key) => row.setAttribute('fill-opacity', key === selectedId ? 0.06 : 0));
-    labelById.forEach((label, key) => label.classList.toggle('is-selected', key === selectedId));
+    labelById.forEach((label, key) => {
+      const active = key === selectedId;
+      label.classList.toggle('is-selected', active);
+      label.setAttribute('aria-pressed', String(active));
+    });
     tableRows.forEach((rows, key) => {
       const active = key === String(selectedId);
       rows.forEach((row) => row.classList.toggle('selected', active));
@@ -353,7 +369,7 @@ function initWorkPlan() {
         }
       }
     });
-    renderDetail(items.find((item) => item.id === selectedId) || null);
+    renderDetail(items.find((item) => item.rowKey === selectedId) || null);
   }
 
   function render() {
@@ -382,7 +398,7 @@ function initWorkPlan() {
       width,
       height: AXIS_H,
       role: 'img',
-      'aria-label': 'Sumbu waktu Linimasa Estafet',
+      'aria-label': 'Sumbu waktu Linimasa Tim',
     });
     axisSvg.append(
       el('rect', { x: 0, y: 0, width, height: AXIS_H, fill: 'var(--surface-container)' }),
@@ -617,7 +633,7 @@ function initWorkPlan() {
       const x = dayX(startDate);
       const days = Math.max(1, Math.round((endDate - startDate) / dayMs) + 1);
       const barWidth = Math.max(10, days * dayW - 2);
-      const label = zoom === 'DAY' ? `${item.teamNames} · ${item.duration} hk` : item.teamNames;
+      const label = zoom === 'DAY' ? `${item.type} · ${item.duration} hk` : item.type;
 
       const highlight = el('rect', {
         x: PAD_X - 2,
@@ -640,8 +656,8 @@ function initWorkPlan() {
         'stroke-width': 0,
         tabindex: 0,
         role: 'button',
-        'aria-pressed': String(item.id === selectedId),
-        'aria-label': `${item.scope} ${item.type}, ${item.startLabel} sampai ${item.endLabel}, ${item.duration} hari kerja, tim ${item.teamNames}`,
+        'aria-pressed': String(item.rowKey === selectedId),
+        'aria-label': `${item.teamNames}, ${item.scope} ${item.type}, ${item.startLabel} sampai ${item.endLabel}, ${item.duration} hari kerja${conflictLabel(item) ? `, ${conflictLabel(item)}` : ''}`,
       });
       bar.addEventListener('mouseenter', (event) => showTip(item, event.clientX, event.clientY));
       bar.addEventListener('mousemove', (event) => positionTip(event.clientX, event.clientY));
@@ -651,15 +667,27 @@ function initWorkPlan() {
         showTip(item, rect.left + rect.width / 2, rect.top);
       });
       bar.addEventListener('blur', hideTip);
-      bar.addEventListener('click', () => select(item.id));
+      bar.addEventListener('click', () => select(item.rowKey));
       bar.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          select(item.id);
+          select(item.rowKey);
         }
       });
 
       barsSvg.append(highlight, bar);
+      for (const day of item.conflictDates || []) {
+        barsSvg.append(el('rect', {
+          class: 'gantt-conflict-day',
+          x: dayX(parse(day)),
+          y: y + 35,
+          width: dayW - 1,
+          height: 4,
+          fill: 'var(--error-strong)',
+          'aria-hidden': 'true',
+          'pointer-events': 'none',
+        }));
+      }
       if (barWidth > label.length * 6.2 + 12) {
         barsSvg.append(
           el(
@@ -701,8 +729,8 @@ function initWorkPlan() {
           ),
         );
       }
-      barById.set(item.id, bar);
-      rowById.set(item.id, highlight);
+      barById.set(item.rowKey, bar);
+      rowById.set(item.rowKey, highlight);
     });
 
     axis.replaceChildren(axisSvg);
@@ -714,18 +742,31 @@ function initWorkPlan() {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'gantt-label';
-      button.classList.toggle('is-selected', item.id === selectedId);
-      button.setAttribute('aria-pressed', String(item.id === selectedId));
-      button.title = `${item.scope} — ${item.type}`;
+      button.classList.toggle('is-selected', item.rowKey === selectedId);
+      button.setAttribute('aria-pressed', String(item.rowKey === selectedId));
+      button.title = `${item.teamNames} · ${item.scope} · ${item.type} · ${item.area}`;
       const name = document.createElement('span');
       name.className = 'gantt-label-name';
-      name.textContent = item.scope;
+      name.textContent = item.teamNames;
       const meta = document.createElement('span');
       meta.className = 'gantt-label-meta';
-      meta.textContent = `${item.type}${item.chained ? ' / Estafet' : ''}${item.cross ? ' / Lintas' : ''}`;
-      button.append(name, meta);
-      button.addEventListener('click', () => select(item.id));
-      labelById.set(item.id, button);
+      meta.textContent = `${item.scope} · ${item.type}`;
+      const conflict = conflictLabel(item);
+      if (conflict) {
+        button.classList.add('has-conflict');
+        button.title += ` · ${conflict}`;
+        const context = document.createElement('span');
+        context.className = 'gantt-label-context';
+        const flag = document.createElement('span');
+        flag.className = 'gantt-label-conflict';
+        flag.textContent = 'Bentrok';
+        context.append(flag, meta);
+        button.append(name, context);
+      } else {
+        button.append(name, meta);
+      }
+      button.addEventListener('click', () => select(item.rowKey));
+      labelById.set(item.rowKey, button);
       labelsList.append(button);
     });
 

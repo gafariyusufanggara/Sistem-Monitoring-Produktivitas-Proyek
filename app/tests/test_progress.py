@@ -12,7 +12,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from smp import create_app
-from smp.models import FacilityArea, Scope, Team, WorkItemType
+from smp.models import (
+    DailyPlanBucket,
+    FacilityArea,
+    Scope,
+    ScopeWorkItem,
+    Team,
+    WorkItemType,
+)
+from smp.services.progress import progress_view
 
 PASSWORD = "rahasia-panjang-1"
 EMAIL = "admin@example.test"
@@ -65,7 +73,7 @@ def _seed(client: FlaskClient, app: Flask) -> int:
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": "Support", "uom": "Unit"},
+        data={"csrf_token": token, "code": "Support", "name": "Support", "uom": "Unit"},
     )
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
@@ -155,7 +163,7 @@ def test_progress_daily_reads_result_tables(client: FlaskClient, app: Flask) -> 
     assert "Support" in html
     # Kumulatif akhir mencapai target bobot proyek.
     assert "100,00%" in html
-    assert 'data-label="Kumulatif">100,00%</td>' in html
+    assert 'data-label="Bobot kumulatif">100,00%</td>' in html
     assert "polyline" in html
     # Satuan periode mengikuti granularitas yang dipilih.
     assert '<span class="progress-stat-unit">hari</span>' in html
@@ -164,21 +172,21 @@ def test_progress_daily_reads_result_tables(client: FlaskClient, app: Flask) -> 
     assert "Man-Hours" not in html
 
 
-def test_progress_output_keeps_mixed_units_and_zero_values(
+def test_progress_summary_is_compact_and_details_keep_mixed_units(
     client: FlaskClient, app: Flask
 ) -> None:
     area_id = _seed(client, app)
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     resp = client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": "Coating", "uom": "m²"},
+        data={"csrf_token": token, "code": "Coating", "name": "Coating", "uom": "m²"},
     )
     assert resp.status_code == 302
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     assert (
         client.post(
             "/catalog/types",
-            data={"csrf_token": token, "name": "Welding", "uom": "Joint"},
+            data={"csrf_token": token, "code": "Welding", "name": "Welding", "uom": "Joint"},
         ).status_code
         == 302
     )
@@ -222,20 +230,79 @@ def test_progress_output_keeps_mixed_units_and_zero_values(
             as_text=True
         )
         row = re.search(
-            r'<tr data-key="[^"]+" data-action="select-period">(.*?)</tr>',
+            r'<tr data-key="[^"]+">(.*?)</tr>',
             html,
             re.DOTALL,
         )
         assert row
-        assert re.search(
-            r"<span>Support</span><strong>[1-9][^<]* Unit</strong>", row.group(1)
-        )
-        assert re.search(
-            r"<span>Coating</span><strong>[1-9][^<]* m²</strong>", row.group(1)
-        )
-        assert re.search(r"<span>Welding</span><strong>0 Joint</strong>", row.group(1))
-        assert "Lihat 1 jenis lainnya" in row.group(1)
-        assert 'data-label="Kumulatif"' in row.group(1)
+        headers = html.split('id="matrixTable"', 1)[1].split("</thead>", 1)[0]
+        assert re.findall(r'<th scope="col"[^>]*>([^<]+)</th>', headers) == [
+            "Periode", "Bobot periode", "Bobot kumulatif",
+        ]
+        assert re.findall(r'data-label="([^"]+)"', row.group(1)) == [
+            "Bobot periode", "Bobot kumulatif",
+        ]
+        detail = html.split('class="matrix-plan-panel">', 1)[1].split("</table>", 1)[0]
+        assert re.search(r"<strong>[1-9][^<]* Unit</strong>", detail)
+        assert re.search(r"<strong>[1-9][^<]* m²</strong>", detail)
+        assert "Welding" not in detail
+
+
+def test_progress_breakdown_uses_team_allocations(client: FlaskClient, app: Flask) -> None:
+    area_id = _seed(client, app)
+    with Session(app.extensions["smp_engine"]) as s:
+        extra = Team(code="SUP-02", name="Tim Support 02", headcount=1)
+        s.add(extra)
+        s.flush()
+        bucket = s.scalars(select(DailyPlanBucket).order_by(DailyPlanBucket.plan_date)).first()
+        assert bucket is not None
+        item = s.get(ScopeWorkItem, bucket.scope_work_item_id)
+        assert item is not None
+        bucket.planned_qty -= 2000
+        s.add(DailyPlanBucket(
+            scope_work_item_id=item.id, team_id=extra.id, plan_date=bucket.plan_date,
+            planned_qty=2000, planned_weight_percentage=0,
+        ))
+        s.add(DailyPlanBucket(
+            scope_work_item_id=item.id, team_id=extra.id,
+            plan_date=bucket.plan_date.replace(month=2),
+            planned_qty=0, planned_weight_percentage=0,
+        ))
+        s.commit()
+        for gran, expected in (("DAILY", 4000), ("WEEKLY", 34000), ("MONTHLY", 98000)):
+            view = progress_view(s, area_id=area_id, granularity=gran)
+            period = view.periods[0]
+            area, = period.planned_areas
+            scope, = area.scopes
+            detail, = scope.items
+            assert (area.name, scope.name, detail.name, detail.code) == (
+                "Area A", "Cakupan 1", "Support", "SUPPORT",
+            )
+            assert detail.target_qty == 100000
+            assert {team.name: team.planned_qty for team in detail.teams} == {
+                "Tim Support 01": expected, "Tim Support 02": 2000,
+            }
+            assert sum(period.qty_by_type.values()) == expected + 2000
+        assert view.periods[-1].cumulative_pct == 100
+        assert view.periods[-1].active_days == 1
+        assert view.periods[-1].planned_areas == []
+
+    html = client.get(f"/progress?gran=DAILY&area={area_id}").get_data(as_text=True)
+    assert 'aria-controls="progress-plan-2026-01-05" hidden' in html
+    assert '<tr class="matrix-plan-row" id="progress-plan-2026-01-05">' in html
+    assert 'aria-controls="progress-plan-2026-02-05"' not in html
+    assert 'Sorot Kurva-S' not in html
+    detail = html.split('id="progress-plan-2026-01-05"', 1)[1].split("</table>", 1)[0]
+    assert '<details class="matrix-plan-area">' in detail
+    assert re.search(
+        r'<summary>.*?Area Fasilitas:</span> Area A.*?</summary>', detail, re.DOTALL
+    )
+    assert "Target total item" in detail
+    assert "Alokasi tim periode ini" in detail
+    assert detail.count("100 Unit") == 1
+    assert "Tim Support 01" in detail and "Tim Support 02" in detail
+    assert "SUP-01" not in detail and "SUP-02" not in detail
+    assert '<span class="matrix-plan-code">SUPPORT</span>' in detail
 
 
 def test_progress_monthly_and_area_filter(client: FlaskClient, app: Flask) -> None:

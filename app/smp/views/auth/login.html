@@ -21,12 +21,18 @@
 
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
-          <div class="notice {{ 'notice-success' if category == 'success' else 'notice-warning' }}" role="status">{{ message }}</div>
+          <div class="notice {{ 'notice-success' if category == 'success' else 'notice-warning' }}" role="status">
+            <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-{{ 'check' if category == 'success' else 'alert' }}"/></svg></span>
+            <p>{{ message }}</p>
+          </div>
         {% endfor %}
       {% endwith %}
 
       {% if error %}
-        <div class="notice notice-warning" role="alert">{{ error }}</div>
+        <div class="notice notice-warning" role="alert">
+          <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"/></svg></span>
+          <p>{{ error }}</p>
+        </div>
       {% endif %}
 
       <form method="post" action="{{ url_for('web.login_submit', next=request.args.get('next')) }}" class="login-form" novalidate>

@@ -110,7 +110,7 @@ def _create_item(
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": type_name, "uom": "Unit"},
+        data={"csrf_token": token, "code": type_name, "name": type_name, "uom": "Unit"},
     )
     type_id = _get_id(app, WorkItemType, "name", type_name)
     team_id = _get_id(app, Team, "code", team_code)
@@ -209,7 +209,7 @@ def test_productivity_empty_state(client: FlaskClient) -> None:
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert "Belum ada pekerjaan terjadwal" in html
-    assert "Belum ada periode rencana." in html
+    assert 'colspan="7" class="table-empty-cell">Belum ada periode rencana.' in html
     assert "Man-Hours" not in html
 
 
@@ -264,7 +264,10 @@ def test_productivity_granularity_area_and_period(
 
     selected = client.get("/productivity?period=2026-01-12").get_data(as_text=True)
     assert 'class="mp-selected"' in selected
-    assert 'aria-current="true"' in selected
+    table = selected.split('id="manpowerTable"', 1)[1].split("</table>", 1)[0]
+    assert 'role="rowheader" scope="row"' in table
+    assert 'aria-current="true"' in table
+    assert '>Terpilih</span>' in table
     # Periode tidak dikenal jatuh ke periode tersibuk.
     unknown = client.get("/productivity?period=tidak-ada").get_data(as_text=True)
     assert "Rincian periode" in unknown

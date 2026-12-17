@@ -1,6 +1,13 @@
 // Kalender kerja: modal hari libur/Sabtu dan ganti tahun tanpa reload.
 // Dipanggil ulang setelah bagian halaman ditukar (ganti tahun).
 function initCalendar() {
+  const yearSelect = document.querySelector('[data-year-select]');
+  if (yearSelect) {
+    // DOMParser dapat memuat isi noscript saat kalender ditukar.
+    yearSelect.form.querySelector('noscript')?.remove();
+    yearSelect.addEventListener('change', () => yearSelect.form.requestSubmit());
+  }
+
   function openDialog(dialog) {
     if (!dialog) return;
     if (typeof dialog.showModal === 'function') {
@@ -8,12 +15,6 @@ function initCalendar() {
     } else {
       dialog.setAttribute('open', '');
     }
-  }
-
-  function closeDialog(dialog) {
-    if (!dialog) return;
-    if (typeof dialog.close === 'function') dialog.close();
-    else dialog.removeAttribute('open');
   }
 
   const holidayModal = document.getElementById('holidayModal');
@@ -28,17 +29,17 @@ function initCalendar() {
   const confirmForm = document.getElementById('calendarConfirmForm');
   const confirmButton = document.getElementById('calendarConfirmBtn');
 
-  function clearHolidayErrors() {
-    if (!holidayForm) return;
-    holidayForm.querySelectorAll('.field-error').forEach((node) => {
-      node.hidden = true;
-      node.textContent = '';
-    });
-    holidayForm.querySelectorAll('[aria-invalid]').forEach((node) => {
-      node.removeAttribute('aria-invalid');
-      node.removeAttribute('aria-describedby');
-    });
+  function clearFieldError(input) {
+    const error = document.getElementById(`${input.id}Err`);
+    error.hidden = true;
+    error.textContent = '';
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
   }
+
+  [holidayDate, holidayDesc].filter(Boolean).forEach((input) => {
+    input.addEventListener('input', () => clearFieldError(input));
+  });
 
   function openHoliday(
     date = '',
@@ -48,20 +49,18 @@ function initCalendar() {
     dateText = '',
   ) {
     if (!holidayModal || !holidayForm) return;
-    clearHolidayErrors();
-    const year = holidayForm.querySelector('input[name="year"]')?.value;
+    clearFieldError(holidayDate);
+    clearFieldError(holidayDesc);
     holidayForm.action = updateUrl || holidayForm.dataset.createUrl;
     holidayTitle.textContent = updateUrl ? 'Edit Hari Libur' : 'Tambah Hari Libur';
-    holidayDate.value = date || (year ? `${year}-01-01` : '');
+    holidayDate.value = date;
     holidayDesc.value = description || '';
     deleteHolidayBtn.hidden = !deleteUrl;
     deleteHolidayBtn.dataset.deleteUrl = deleteUrl;
     deleteHolidayBtn.dataset.dateText = dateText || date;
     openDialog(holidayModal);
-    holidayDate.focus();
+    (updateUrl ? holidayDesc : holidayDate).focus();
   }
-
-  if (holidayForm && !holidayForm.dataset.createUrl) holidayForm.dataset.createUrl = holidayForm.action;
 
   document.querySelectorAll('[data-open-holiday]').forEach((button) => {
     button.addEventListener('click', () => openHoliday());
@@ -79,45 +78,68 @@ function initCalendar() {
     });
   });
 
-  function confirmAction(title, body, label, url) {
+  function confirmAction({ title, body, label, url, off, destructive = false }) {
     if (!confirmModal || !confirmForm) return;
     confirmTitle.textContent = title;
     confirmBody.textContent = body;
-    confirmButton.textContent = label;
+    confirmButton.querySelector('[data-action-label]').textContent = label;
+    confirmButton.querySelector('use').setAttribute('href', destructive ? '#i-trash' : '#i-check');
+    confirmButton.classList.toggle('btn-danger', destructive);
+    confirmButton.classList.toggle('btn-primary', !destructive);
     confirmForm.action = url;
+    const offInput = confirmForm.elements.namedItem('off');
+    offInput.disabled = off === undefined;
+    offInput.value = off ? '1' : '0';
     openDialog(confirmModal);
   }
 
   document.querySelectorAll('[data-action="saturday"]').forEach((button) => {
     button.addEventListener('click', () => {
       const isOff = button.dataset.off === '1';
-      confirmAction(
-        isOff ? 'Jadikan Sabtu hari kerja?' : 'Jadikan Sabtu hari libur?',
-        `${button.dataset.dateText} ${isOff ? 'akan kembali dihitung' : 'tidak akan dihitung'} sebagai hari kerja efektif. Jadwal proyek dihitung ulang.`,
-        isOff ? 'Jadikan Hari Kerja' : 'Jadikan Hari Libur',
-        button.dataset.saturdayUrl,
-      );
+      confirmAction({
+        title: isOff ? 'Jadikan Sabtu hari kerja?' : 'Jadikan Sabtu hari libur?',
+        body: `${button.dataset.dateText} akan menjadi ${isOff ? 'hari kerja' : 'hari libur'}. Jadwal proyek akan dihitung ulang.`,
+        label: isOff ? 'Jadikan Hari Kerja' : 'Jadikan Hari Libur',
+        url: button.dataset.saturdayUrl,
+        off: !isOff,
+      });
     });
   });
 
-  if (deleteHolidayBtn) {
-    deleteHolidayBtn.addEventListener('click', () => {
-      if (!deleteHolidayBtn.dataset.deleteUrl) return;
-      closeDialog(holidayModal);
-      confirmAction(
-        'Hapus hari libur?',
-        `Hari libur ${deleteHolidayBtn.dataset.dateText || holidayDate.value} akan dihapus. Jadwal kembali mengikuti aturan hari tersebut.`,
-        'Hapus Hari Libur',
-        deleteHolidayBtn.dataset.deleteUrl,
-      );
+  document.querySelectorAll('#deleteHolidayBtn, [data-holiday-list-delete]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const { deleteUrl, dateText, description } = button.dataset;
+      if (!deleteUrl) return;
+      const holiday = description ? `${description} (${dateText})` : `Hari libur pada ${dateText}`;
+      confirmAction({
+        title: 'Hapus hari libur?',
+        body: `${holiday} akan dihapus. Jadwal proyek akan dihitung ulang.`,
+        label: 'Hapus Hari Libur',
+        url: deleteUrl,
+        destructive: true,
+      });
     });
+  });
+
+  if (holidayModal?.hasAttribute('data-open')) {
+    const original = holidayModal.dataset.originalDate;
+    const trigger = [...document.querySelectorAll('[data-action=holiday]')]
+      .find((button) => button.dataset.date === original) || document.getElementById('addHolidayBtn');
+    holidayModal.addEventListener('close', () => trigger?.focus(), { once: true });
+    openDialog(holidayModal);
+    (holidayForm.querySelector('[aria-invalid="true"]') || holidayDate).focus();
   }
-
-  document.querySelectorAll('dialog[data-open]').forEach((dialog) => {
-    openDialog(dialog);
-    dialog.querySelector('input:not([type="hidden"])')?.focus();
-  });
 }
 
 initCalendar();
-viewSwapper('main', { onSwap: initCalendar });
+const calendarStatus = document.createElement('p');
+calendarStatus.className = 'sr-only';
+calendarStatus.setAttribute('role', 'status');
+document.body.append(calendarStatus);
+viewSwapper('main', {
+  onSwap(root) {
+    initCalendar();
+    const year = root.querySelector('[data-calendar-year]')?.dataset.calendarYear;
+    if (year) calendarStatus.textContent = `Kalender ${year} ditampilkan.`;
+  },
+});

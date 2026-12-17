@@ -15,7 +15,7 @@ Admin mengelola Master Tim dan Katalog Jenis Item dari satu layar. Data ini menj
 
 ## 2. Scope
 
-- In: CRUD Tim (kode, nama, jumlah orang, tugas utama informasional, status Aktif/Non-Aktif); CRUD Jenis Item (nama unik, satuan); kode Jenis Item dibuat sistem `WT-01`; tampilan grid kartu dengan strip KPI, segmented tab Tim/Jenis Item, pencarian, dan filter status (DESIGN.md).
+- In: CRUD Tim (kode, nama, jumlah orang, tugas utama informasional, status Aktif/Non-Aktif); CRUD Jenis Item Pekerjaan (kode unik wajib, nama, satuan); tampilan grid kartu dengan strip KPI, segmented tab Tim/Jenis Item, pencarian, dan filter status (DESIGN.md).
 - Out: alokasi tim ke item (F06); effort dan standar MH (tidak ada, PRD §13 no. 6).
 
 ## 3. Traceability
@@ -44,8 +44,8 @@ Belum dibuat. File tugas ditulis saat fitur ini masuk status `doing`.
 
 - [ ] Kode Tim ganda (tidak peka huruf besar) ditolak dengan pesan di modal (`teams.code`).
 - [ ] Jumlah orang kurang dari 1 ditolak (FR4).
-- [ ] Nama Jenis Item yang sama dengan item lain ditolak (keputusan pemilik, skema §7).
-- [ ] Kode Jenis Item diberikan sistem berurutan `WT-01`, `WT-02` (D15).
+- [ ] Nama jenis item boleh sama jika kode berbeda; kode ganda ditolak tanpa membedakan kapitalisasi.
+- [ ] Kode Jenis Item wajib diisi pengguna dan unik; nama boleh sama.
 - [ ] Tim berstatus Non-Aktif tercatat dan tidak muncul di daftar pilihan alokasi (AC10, diuji penuh di F06).
 - [ ] Tidak ada kata atau label MH/effort di `templates/` dan `static/js/` (FR16).
 - [ ] Saat baseline terkunci, tombol ubah nonaktif dan teks "Hanya baca" tampil (APP_FLOW §8).

@@ -32,7 +32,7 @@
 
 ## 1. Ringkasan
 
-Sistem web internal untuk membangun **baseline rencana** produktivitas proyek konstruksi pipa gas. Pekerjaan terbagi ke **Area Fasilitas** dan **Cakupan** (*scope*) yang dikerjakan berurutan (estafet) oleh beberapa tim lapangan. Sistem mencatat progres proyek berjalan sebagai ***cut-off* awal** (`Terpasang S/D`) dan menghitung **bobot otomatis berbasis effort** (`Jumlah Tim × Hari Kerja × 8 MH`) agar bobot total proyek selalu **100,00%** tanpa input manual, serta menjadwalkan estafet antar-cakupan berdasarkan kalender kerja.
+Sistem web internal untuk membangun **baseline rencana** produktivitas proyek konstruksi pipa gas. Pekerjaan terbagi ke **Area Fasilitas** dan **Cakupan** (*scope*) yang dijadwalkan dari tanggal mulai dan ketergantungan antar item, dikerjakan oleh beberapa tim lapangan. Sistem mencatat progres proyek berjalan sebagai ***cut-off* awal** (`Terpasang S/D`) dan menghitung **bobot otomatis berbasis effort** (`Jumlah Tim × Hari Kerja × 8 MH`) agar bobot total proyek selalu **100,00%** tanpa input manual, serta menjadwalkan tiap item dari tanggal mulai dan kalender kerja.
 
 Fase 1 hanya mencakup perencanaan + laporan rencana. Input progres harian aktual, analisis deviasi, dan Kurva-S aktual adalah Fase 2.
 
@@ -43,7 +43,7 @@ Fase 1 hanya mencakup perencanaan + laporan rencana. Input progres harian aktual
 | T1 | Struktur hierarkis proyek terkelola penuh | Area → Cakupan → Item → Alokasi Tim dapat dibuat/diubah/dihapus tanpa rekayasa manual |
 | T2 | *Cut-off* proyek berjalan tercatat | `Terpasang S/D` dapat dicatat per item dan `Sisa Qty` terhitung otomatis |
 | T3 | Bobot otomatis & presisi | Total bobot semua item = `100,00%` setiap saat, tanpa kolom input bobot manual |
-| T4 | Jadwal estafet otomatis | Estimasi tanggal selesai + tanggal mulai cakupan berikutnya terhitung dengan melewati hari non-kerja |
+| T4 | Jadwal otomatis dari tanggal | Estimasi tanggal selesai dihitung dari tanggal mulai item + produksi tim, melewati hari non-kerja; ketergantungan item menggeser mulai bila perlu |
 | T5 | Laporan rencana lengkap | Laporan harian/mingguan/bulanan + alur tim + idle time + histogram personil terbit dari baseline |
 | T6 | Fondasi RBAC siap Fase 2 | Skema `users → roles → permissions` ada; Fase 1 dioperasikan peran tunggal Admin |
 
@@ -54,10 +54,10 @@ Fase 1 hanya mencakup perencanaan + laporan rencana. Input progres harian aktual
 - Autentikasi login + RBAC-ready. Peran aktif: **Admin (full access)**. Akun Admin pertama dibuat lewat halaman **setup awal** saat aplikasi pertama kali dijalankan (`flask seed-admin` tetap tersedia untuk dev/CLI); manajemen pengguna dan tabel role/permission disiapkan untuk Fase 2.
 - **Bentuk Fase 1: aplikasi lokal Windows untuk 1 pengguna** — satu folder aplikasi (Python + Flask dibundel, server `waitress`), dobel-klik → browser terbuka; tanpa instalasi dan tanpa internet. Data dan konfigurasi disimpan **di luar bundle** agar tidak hilang saat aplikasi diperbarui. Deploy web multi-pengguna bersama fitur peran = Fase 2, dengan kode yang sama (§13).
 - **Master Tim Ringkas** — `Kode Tim`, `Nama Tim`, `Jumlah Orang dalam Tim`, `Tugas Utama` (informasional), `Status` Aktif/Non-Aktif.
-- **Katalog Jenis Item Pekerjaan** — `Nama Jenis Pekerjaan`, `Satuan (UoM)`. Tidak ada Standar Man-Hours per jenis item (§8.1).
+- **Katalog Jenis Item Pekerjaan** — `Kode Unik Item`, `Nama Jenis Pekerjaan`, `Satuan (UoM)`. Tidak ada Standar Man-Hours per jenis item (§8.1).
 - **Kalender Kerja** — Senin–Sabtu kerja; Minggu libur permanen; Sabtu default kerja (bisa diliburkan per tanggal); Hari Libur Nasional dapat didaftarkan.
 - **CRUD Area Fasilitas, Cakupan (dengan `Nomor Urut`), dan Item Pekerjaan** per cakupan, termasuk *cut-off* `Terpasang S/D`, `Sisa Qty` otomatis, dan bobot otomatis.
-- **Kalkulasi otomatis**: kapasitas tim, durasi sisa, estimasi tanggal selesai, estafet antar-cakupan (*cascade*), distribusi rencana harian (*daily bucketing*), bobot effort tim-hari × 8 MH.
+- **Kalkulasi otomatis**: kapasitas tim, durasi sisa, estimasi tanggal selesai, penjadwalan dari tanggal + ketergantungan item, distribusi rencana harian (*daily bucketing*), bobot effort tim-hari × 8 MH.
 - **Laporan**: matriks harian/mingguan (Senin–Minggu)/bulanan, transparansi bobot (satuan & %), Kurva-S baseline, diagram alur tim (flowchart + gantt), deteksi *idle time*, histogram personil.
 - **Ekspor**: CSV/Excel (matriks) dan SVG (diagram).
 - **Backup & Restore** — halaman **Sistem → Backup & Restore**: backup manual menyalin basis data ke folder `backups` di folder data; restore dari berkas backup ditandai sebagai *pending* dan diterapkan saat aplikasi dibuka kembali, dengan backup `pre-restore` otomatis (keputusan 11).
@@ -72,8 +72,8 @@ Fase 1 hanya mencakup perencanaan + laporan rencana. Input progres harian aktual
 
 | Istilah | Arti |
 | --- | --- |
-| **Area Fasilitas** | Wilayah utama (contoh: *On Plot*, *Off Plot*). Rantai estafet antar-cakupan **terpisah per area**. |
-| **Cakupan (Scope)** | Sub-zona dalam area (contoh: `CTI06`, `CTI07`, `CTI08`). Punya `Nomor Urut` (1, 2, 3…) = urutan estafet. |
+| **Area Fasilitas** | Wilayah utama (contoh: *On Plot*, *Off Plot*). Jadwal item dihitung **terpisah per area**. |
+| **Cakupan (Scope)** | Sub-zona dalam area (contoh: `CTI06`, `CTI07`, `CTI08`). Tidak punya nomor urut manual; urutan tampil mengikuti tanggal mulai hasil jadwal. |
 | **Item Pekerjaan** | Satu jenis pekerjaan dalam satu cakupan (contoh: `CTI06 — Pipe Welding`). |
 | **Terpasang S/D** | Volume kumulatif sudah terpasang **sebelum** baseline dibuat (*cut-off*). |
 | **Sisa Qty** | `Qty Target − Terpasang S/D`. Dasar durasi sisa pekerjaan. |
@@ -99,8 +99,8 @@ Satu *Application Shell*: **Fixed Left Sidebar** (`slate-900`) + **Sticky Top Ba
 | --- | --- | --- |
 | Ringkasan | Dashboard | Estimasi selesai proyek; bobot proyek (`100,00% Auto`); status + tombol Kunci Baseline (global); ringkasan per area; daftar Master Tim. Man-Hours tidak ditampilkan |
 | Ringkasan | Rencana Progress | Kurva-S baseline; matriks output per periode; transparansi bobot |
-| Ringkasan | Rencana Kerja | Alur pergerakan tim; Gantt estafet; idle time; penanda overlap dan penugasan lintas spesialisasi |
-| Ringkasan | Rencana Area | Rencana Area & Estafet Cakupan: jalur (*lane*) per jenis item per area, urutan cakupan, penanda rantai estafet |
+| Ringkasan | Rencana Kerja | Alur pergerakan tim; Gantt jadwal tim; idle time; penanda overlap dan penugasan lintas spesialisasi |
+| Ringkasan | Rencana Area | Rencana Area: jalur (*lane*) per jenis item per area, cakupan urut tanggal, penanda jadwal |
 | Ringkasan | Rencana Produktivitas | Matriks harian/mingguan/bulanan; transparansi bobot; alur tim; histogram personil |
 | Perencanaan | Area & Pekerjaan | CRUD Area berdasarkan nama (kode dibuat sistem); CRUD Cakupan berdasarkan nama + urutan naik/turun (kode dibuat sistem); CRUD Item Pekerjaan per cakupan |
 | Perencanaan | Tim & Item Pekerjaan | Master Tim ringkas; Katalog Jenis Item |
@@ -124,6 +124,7 @@ Karakter visual (dari `DESIGN.md`): *Clean Enterprise Industrial SaaS*; `Inter` 
 | `Jumlah Orang dalam Tim` | Bulat positif (contoh: `6`) |
 | `Tugas Utama` | Merujuk Jenis Item; **informasional saja** — ditampilkan saat memilih tim, **bukan pembatas penugasan** |
 | `Status` | `Aktif` / `Non-Aktif` |
+| `Hari Kerja` | Pilihan Senin–Minggu; default Senin–Sabtu (Minggu tetap libur proyek). Dipakai mesin saat menghitung durasi item |
 
 **Katalog Jenis Item** — *single source of truth* nama dan satuan. Tidak menyimpan effort: 1 tim-hari = 8 MH untuk semua jenis (§8.1).
 
@@ -147,8 +148,8 @@ Perubahan jumlah tim, `Rencana Produksi`, `Qty Target`, atau `Terpasang S/D` pad
 
 ### 7.3 Hierarki Area → Cakupan
 
-- **Area Fasilitas**: CRUD bebas berdasarkan nama (contoh: *On Plot*, *Off Plot*); kode dibuat sistem. Estafet berjalan **terpisah** per area.
-- **Cakupan**: `Nama` + `Nomor Urut` dalam area (kode dibuat sistem); nomor urut dapat digeser naik/turun untuk mengubah urutan estafet.
+- **Area Fasilitas**: CRUD bebas berdasarkan nama (contoh: *On Plot*, *Off Plot*); kode dibuat sistem. Penjadwalan berjalan **terpisah** per area.
+- **Cakupan**: hanya `Nama` (kode `SC-xx` dibuat sistem). Tidak ada nomor urut manual; daftar dan timeline mengikuti tanggal mulai hasil jadwal.
 
 ### 7.4 Item Pekerjaan, *Cut-Off* & Pembobotan Otomatis
 
@@ -160,15 +161,30 @@ Admin tidak pernah mengetik bobot. Form item tidak berisi kolom bobot manual.
 | **Qty Target** | Desimal | Wajib, `> 0` | Volume total item di cakupan ini |
 | **Terpasang S/D** | Desimal | Wajib, default `0`, `0 ≤ … ≤ Qty Target` | Volume kumulatif sudah terpasang (*cut-off*) |
 | **Sisa Qty** | Desimal | Otomatis (read-only) | `Qty Target − Terpasang S/D` |
-| **Total Kapasitas Harian** | Desimal | Otomatis (read-only) | `Σ tim dialokasikan × Rencana Produksi` |
+| **Total Kapasitas Harian** | Desimal | Otomatis (read-only) | `Σ Rencana Produksi tiap tim dialokasikan` |
 | **Durasi (Hari Kerja)** | Bulat | Otomatis (read-only) | `⌈ Sisa Qty ÷ Total Kapasitas Harian ⌉`; `0` bila `Sisa Qty = 0` |
 | **Bobot Item (%)** | Desimal | Otomatis (read-only) | Dari effort tim-hari internal (§8.1); akumulasi = `100,00%`. Effort/Man-Hours tidak ditampilkan |
-| **Rencana Produksi** | Desimal | Wajib, `> 0` | Target output **per 1 tim / hari** (contoh: `6` = 1 tim → 6 satuan/hari) |
-| **Alokasi Tim** | Multi-select Master Tim | Wajib bila `Sisa Qty > 0` | 1+ tim aktif, fleksibel tanpa terkunci `Tugas Utama`; semua tim mulai tanggal sama, kapasitas seragam |
+| **Rencana Produksi** | Desimal | Wajib, `> 0` | Target output **per 1 tim / hari** (contoh: `6` = 1 tim → 6 satuan/hari); diisi untuk setiap tim yang dipilih |
+| **Alokasi Tim** | Multi-select Master Tim | Wajib bila `Sisa Qty > 0` | 1+ tim aktif, fleksibel tanpa terkunci `Tugas Utama`; semua tim mulai tanggal sama, kapasitas tiap tim dapat berbeda |
 | **Tgl. Mulai** | Tanggal | Manual / Otomatis | Urutan ke-1: manual. Urutan ke-2 dst.: otomatis (hari kerja pertama setelah item sejenis selesai sebelumnya); tersedia *manual override* (`is_start_date_overridden`) |
 | **Estimasi Tgl. Selesai** | Tanggal | Otomatis | Dari `Tgl. Mulai` + durasi `Sisa Qty` + Kalender Kerja |
 
 Pratinjau langsung (*live preview*) di form — sama dengan prototipe: `Volume item`, `Sisa Qty`, `Kapasitas (N tim)`, `Estimasi Durasi`, `Bobot (%)` terhitung begitu field berubah. Man-Hours tidak ditampilkan.
+
+### 7.5 Timeline & Baseline
+- **Timeline** menampilkan Gantt per item: batang jadwal saat ini, garis baseline, garis hari ini, penanda item kritis, dan kolom deviasi hari kerja terhadap baseline. Filter per area; skala Hari/Minggu/Bulan.
+- **Simpan Baseline** menyalin tanggal mulai/selesai hasil hitung ke `baseline_start_date`/`baseline_end_date` pada semua item. Baseline hanya dapat disimpan/dihapus saat baseline belum dikunci.
+- **Deviasi** = selisih hari kerja antara `baseline_end_date` dan tanggal selesai saat ini (positif = terlambat).
+### 7.6 Progres Harian
+- **Progres Harian** mencatat realisasi per item, per tim, per tanggal (volume + catatan opsional). Entri untuk item, tim, dan tanggal yang sama diperbarui, bukan digandakan.
+- Tim harus dialokasikan ke item tersebut; volume tidak boleh melebihi sisa item.
+- **Terpasang efektif = Terpasang S/D (cut-off) + Σ realisasi harian.** Mesin memakai nilai ini untuk sisa, durasi, effort, dan bobot; menghapus entri otomatis menghitung ulang.
+- Tabel Realisasi vs Rencana menampilkan target, cut-off, realisasi, terpasang, sisa, dan persentase volume per item.
+### 7.7 Ketergantungan Item & Kalender Tim
+- Item dapat diberi **ketergantungan eksplisit** FS/SS/FF/SF dengan lag hari kerja. Setiap item tanpa ketergantungan dijadwalkan dari tanggal mulainya sendiri; tidak ada rantai estafet implisit. Tanggal mulai item berlaku sebagai batas "tidak lebih awal" bila item punya ketergantungan.
+- Ketergantungan hanya dalam satu area fasilitas; siklus ditolak; penerus hanya dijadwalkan bila pendahulunya terjadwal.
+- **Jalur kritis** dihitung dengan backward pass CPM: total float (hari kerja) dan penanda kritis untuk item yang berada pada graf ketergantungan eksplisit.
+- **Hari kerja per tim** dapat berbeda (mis. tim 6 hari vs 5 hari). Bila kalender tim seragam, durasi = `⌈sisa ÷ Σ kapasitas⌉`; bila berbeda, mesin menyimulasikan hari kerja tiap tim.
 
 ## 8. Aturan bisnis & rumus
 
@@ -179,10 +195,12 @@ Setiap tim bekerja **8 jam per hari kerja pada semua jenis item**. Effort tidak 
 **Langkah 1 — durasi** (aturan tanggal di §8.2):
 
 ```
-Kapasitas/Hari(item) = N(tim) × Rencana Produksi
+Kapasitas/Hari(item) = Σ Rencana Produksi(tim)
 Durasi Penuh(item)   = ⌈ Qty Target / Kapasitas/Hari ⌉     (bila N(tim) > 0)
 Durasi Sisa(item)    = ⌈ Sisa Qty / Kapasitas/Hari ⌉       (0 bila Sisa Qty = 0)
 ```
+
+Rencana Produksi tiap tim dapat berbeda (mis. Tim A `5`, Tim B `3` → kapasitas `8`) dan wajib diisi untuk setiap tim yang dipilih. Effort tetap dihitung per tim-hari: semua tim dianggap bekerja sampai item selesai.
 
 **Langkah 2 — effort (internal, tidak ditampilkan):**
 
@@ -218,20 +236,20 @@ Sistem menetapkan: Support `58,62%`, Welding `41,38%`; total `100,00%` otomatis.
 
 ```
 Sisa Qty            = Qty Target − Terpasang S/D
-Total Kapasitas/Hari = N(tim) × Rencana Produksi
+Total Kapasitas/Hari = Σ Rencana Produksi(tim)
 Durasi (hari kerja)  = ⌈ Sisa Qty / Total Kapasitas/Hari ⌉
 ```
 
-- `Sisa Qty = 0` → status **Selesai (Pre-System)**, durasi `0`, bobot `0%` bila tim sudah dilepas (§8.1); Tgl. Mulai = Estimasi Tgl. Selesai (hari kerja efektif yang sama); rantai estafet terus ke cakupan berikutnya.
+- `Sisa Qty = 0` → status **Selesai (Pre-System)**, durasi `0`, bobot `0%` bila tim sudah dilepas (§8.1); Tgl. Mulai = Estimasi Tgl. Selesai (hari kerja efektif yang sama).
 - Item dengan `Sisa Qty > 0` tanpa tim aktif ditolak saat simpan (§7.4) dan tidak pernah masuk perhitungan.
 - `Estimasi Tgl. Selesai`: maju `Durasi` hari kerja efektif dari `Tgl. Mulai` (hari ke-1), **melewati** Minggu, Sabtu non-aktif, dan Libur Nasional.
-- `Tgl. Mulai` urutan ke-2 dst. = hari kerja efektif pertama **setelah** `Estimasi Tgl. Selesai` item sejenis sebelumnya.
+- `Tgl. Mulai` setiap item = tanggal mulai item itu sendiri (hari kerja efektif); item dengan ketergantungan memakai `max(tanggal mulai, aturan pendahulu)`.
 
-### 8.3 Estafet, *daily bucketing*, *baseline lock*
+### 8.3 Jadwal per tanggal, *daily bucketing*, *baseline lock*
 
-- **Estafet** hanya antar **jenis item yang sama dalam satu Area Fasilitas**, menurut `Nomor Urut` cakupan, dengan *skip logic* bila cakupan perantara tidak punya item itu.
+- **Jadwal** dihitung per item dari tanggal mulai + produksi tim; ketergantungan eksplisit (FS/SS/FF/SF + lag) menggeser item penerus. Nomor urut cakupan tidak memengaruhi jadwal.
 - ***Last-Day Capping***: hari kerja terakhir menerima sisa volume (`Sisa Qty − Σ output hari sebelumnya`) agar total harian = mingguan (Senin–Minggu) = bulanan = `Sisa Qty` dan total bobot presisi sama.
-- **Auto re-balancing**: selama status **Baseline Draft**, setiap perubahan (item, tim, kalender, urutan cakupan) otomatis menghitung ulang jadwal dan menyeimbangkan bobot ke `100,00%`. **Baseline Locked** adalah satu saklar global untuk seluruh proyek: semua perubahan struktur di semua modul ditolak; hanya Admin yang dapat membuka kunci.
+- **Auto re-balancing**: selama status **Baseline Draft**, setiap perubahan (item, tim, kalender, tanggal, ketergantungan) otomatis menghitung ulang jadwal dan menyeimbangkan bobot ke `100,00%`. **Baseline Locked** adalah satu saklar global untuk seluruh proyek: semua perubahan struktur di semua modul ditolak; hanya Admin yang dapat membuka kunci.
 
 ## 9. Laporan & visualisasi
 
@@ -239,8 +257,10 @@ Durasi (hari kerja)  = ⌈ Sisa Qty / Total Kapasitas/Hari ⌉
 2. **Alur Pergerakan Tim** — diagram flowchart + gantt perjalanan tim antar-cakupan (filter per area), tabel kronologis, penanda *Tugas Utama* vs *Lintas Spesialisasi*; deteksi **Team Idle Time** (celah hari kerja kosong per tim); banner peringatan bila tim terjadwal tumpang tindih (*overlap*).
 3. **Histogram Tenaga Kerja (*Manpower Plan*)** — puncak personil aktif per hari/minggu/bulan dari akumulasi `Jumlah Orang dalam Tim` yang terjadwal + tabel rincian.
 4. **Ekspor** — matriks ke **CSV/Excel**; diagram ke **SVG**.
+5. **Timeline Proyek** — Gantt per item, baseline vs jadwal saat ini, jalur kritis, dan tabel ketergantungan (FS/SS/FF/SF + lag).
+6. **Progres Harian** — input realisasi per tim, tabel Realisasi vs Rencana, dan daftar entri terbaru (bisa dihapus).
 
-> **Catatan diagram:** Prototipe menggambar alur tim, estafet, dan Gantt sebagai **SVG mandiri**. Keputusan library ada di §13 no. 2; rincian teknis di `docs/TRD.md`.
+> **Catatan diagram:** Prototipe menggambar alur tim dan Gantt sebagai **SVG mandiri**. Keputusan library ada di §13 no. 2; rincian teknis di `docs/TRD.md`.
 
 ## 10. Model data
 
@@ -250,7 +270,7 @@ Ringkasan tabel. Tipe kolom, relasi, dan aturan ada di `docs/BACKEND_SCHEMA.md`.
 users, roles (Fase 1: ADMIN), permissions, role_permissions           -- RBAC-ready Fase 2
 project_settings:        id (satu baris), name, default_start_date, is_baseline_locked (global), updated_at
 facility_areas:        id, code (sistem), name, description
-scopes:                id, facility_area_id, sequence_order, code (sistem), name
+scopes:                id, facility_area_id, sequence_order (internal), code (sistem), name
 work_item_types:       id, code (sistem), name, default_uom
 scope_work_items:      id, scope_id, work_item_type_id, qty_target, installed_to_date,
                        remaining_qty, duration_full_workdays, duration_workdays (sisa), effort_mh,
@@ -268,7 +288,7 @@ project_calendar_exceptions: id, calendar_date, day_type (INACTIVE_SATURDAY | NA
 
 - Login wajib → *Application Shell* (Sidebar + status baseline: badge Draft/Terkunci + tombol `Kunci Baseline` global). Akun Admin pertama dibuat lewat halaman setup awal (`flask seed-admin` untuk dev/CLI). Di aplikasi lokal, dobel-klik membuka browser otomatis. Man-Hours tidak ditampilkan di mana pun.
 - Modal tambah/edit untuk Area, Cakupan, Tim, Jenis Item, dan Item Pekerjaan — tanpa kolom bobot/effort manual; *live preview* di form item seperti prototipe (§7.4).
-- Badge/status: *Estimasi Tgl. Selesai* (emerald), *Lintas Spesialisasi* + *Idle Time* (amber), Minggu/Libur Nasional (rose), rantai estafet otomatis (indigo). Palette & tipografi detil di `docs/DESIGN.md`.
+- Badge/status: *Estimasi Tgl. Selesai* (emerald), *Lintas Spesialisasi* + *Idle Time* (amber), Minggu/Libur Nasional (rose), ketergantungan item (indigo). Palette & tipografi detil di `docs/DESIGN.md`.
 - Toast konfirmasi untuk aksi CRUD/lock; state kosong (*empty*), memuat (*loading*), dan galat (*error*) wajib ada untuk setiap permukaan async (lint QUALITY_GATE).
 
 ## 12. Kriteria penerimaan
@@ -277,7 +297,7 @@ project_calendar_exceptions: id, calendar_date, day_type (INACTIVE_SATURDAY | NA
 | --- | --- |
 | AC1 | Bobot contoh §8.1 terhitung persis: Support `136 MH / 58,62%`, Welding `96 MH / 41,38%`, total `232 MH` dan `100,00%` |
 | AC2 | `Sisa Qty = Qty Target − Terpasang S/D`; kasus `Sisa Qty = 0` berstatus Selesai (Pre-System) |
-| AC3 | Estimasi tanggal melewati Minggu, Sabtu non-aktif, dan Libur Nasional; `Durasi = ⌈Sisa Qty / (N tim × Rencana Produksi)⌉` |
+| AC3 | Estimasi tanggal melewati Minggu, Sabtu non-aktif, dan Libur Nasional; `Durasi = ⌈Sisa Qty / Σ Rencana Produksi tim⌉` |
 | AC4 | Estafet: cakupan urutan ke-2+ mulai hari kerja pertama setelah item sejenis selesai; *skip logic* bekerja; *manual override* tersedia |
 | AC5 | *Last-Day Capping*: total bucket harian = `Sisa Qty` dan `Sisa Bobot (%)` presisi |
 | AC6 | Kalender: Minggu libur permanen dan tidak dapat diaktifkan; Sabtu default kerja dan dapat diliburkan per tanggal (`INACTIVE_SATURDAY`) |
@@ -326,7 +346,7 @@ project_calendar_exceptions: id, calendar_date, day_type (INACTIVE_SATURDAY | NA
 | D12 | *Live preview* item: bobot = `Qty Target × standardManHours` | Bobot dari tim-hari × 8 MH (§8.1); kolom pratinjau tetap sama |
 | D13 | Bobot terpasang = `Terpasang S/D × bobot per satuan` | `N × (Durasi Penuh − Durasi Sisa) × 8` (§8.1); titik awal Kurva-S tetap ada |
 | D14 | Σ bobot bucket 95,1316 vs 95,1475 (drift `toFixed(4)` per bucket, ditutup `Math.min`) | Eksak: effort bulat `8 × N × hari`, pembulatan hanya saat tampil |
-| D15 | Kode otomatis dari stempel waktu (`AREA-123456`, `SC-…`) | Kode berurutan per entitas: `AREA-01`, `SC-01`, `WT-01` |
+| D15 | Kode otomatis dari stempel waktu (`AREA-123456`, `SC-…`) | Kode berurutan per entitas: `AREA-01`, `SC-01`; kode jenis item diisi pengguna dan unik, nama boleh sama |
 
 **Masih terbuka (jawab di dokumen desain development):**
 

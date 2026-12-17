@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         SMP_SETTINGS=settings,
+        SMP_ENABLE_DEFERRED_PAGES=False,
     )
     app.extensions["smp_engine"] = make_engine(settings.database_url)
 
@@ -116,6 +117,21 @@ def create_app(settings: Settings | None = None) -> Flask:
         if isinstance(value, _date):
             return f"{value.day} {_MONTHS_SHORT[value.month - 1]} {value.year}"
         return "—"
+
+    @app.template_filter("tgl_range")
+    def format_date_range(start: object, end: object) -> str:
+        """Rentang tanggal ringkas: '5–9 Jan 2026', '28 Feb – 3 Mar 2026'."""
+        from datetime import date as _date
+
+        if not isinstance(start, _date) or not isinstance(end, _date):
+            return "—"
+        if start == end:
+            return format_short_date(start)
+        if (start.year, start.month) == (end.year, end.month):
+            return f"{start.day}–{format_short_date(end)}"
+        if start.year == end.year:
+            return f"{start.day} {_MONTHS_SHORT[start.month - 1]} – {format_short_date(end)}"
+        return f"{format_short_date(start)} – {format_short_date(end)}"
 
     @app.get("/health")
     def health() -> ResponseReturnValue:

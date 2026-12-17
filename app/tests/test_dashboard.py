@@ -69,7 +69,7 @@ def _seed(client: FlaskClient, app: Flask) -> None:
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": "Support", "uom": "Unit"},
+        data={"csrf_token": token, "code": "Support", "name": "Support", "uom": "Unit"},
     )
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
@@ -164,7 +164,7 @@ def test_dashboard_reads_result_tables(client: FlaskClient, app: Flask) -> None:
     assert "23 Jan 2026" in html
     # 5–23 Jan 2026: 19 hari kalender, 3 minggu, 1 bulan, 17 hari kerja.
     assert "19 <span class=\"kpi-unit\">hari kalender</span>" in html
-    assert "3 minggu &middot; 1 bulan" in html
+    assert "3 minggu, 1 bulan" in html
     assert "17 hari kerja" in html
     assert "Belum ada data baseline" not in html
     assert "Man-Hours" not in html

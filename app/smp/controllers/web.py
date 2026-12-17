@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import time
+from datetime import date
 from urllib.parse import urlsplit
 
 from flask import (
@@ -36,12 +37,26 @@ from smp.services.auth import (
     validate_setup,
     verify_csrf,
 )
+from smp.services.daily_progress import (
+    delete_entry,
+    parse_day,
+    progress_input_view,
+    save_entry,
+)
 from smp.services.dashboard import dashboard_view
+from smp.services.planning import PlanningLockedError, PlanningValidationError
 from smp.services.productivity import productivity_view
 from smp.services.progress import progress_view
 from smp.services.project_db import activate_project_database
 from smp.services.report_excel import MIME as XLSX_MIME
 from smp.services.report_excel import export_workbook
+from smp.services.timeline import (
+    clear_baseline,
+    delete_dependency,
+    save_baseline,
+    save_dependency,
+    timeline_view,
+)
 from smp.services.workplan import workplan_view
 
 bp = Blueprint("web", __name__)
@@ -237,3 +252,215 @@ def productivity():
         page_title="Rencana Produktivitas",
         view=view,
     )
+
+
+# ---------------------------------------------------------------------------
+# Timeline (P1) + ketergantungan item (P3)
+# ---------------------------------------------------------------------------
+LOCKED_MESSAGE = (
+    "Baseline terkunci. Buka kunci di Area & Pekerjaan untuk mengubah jadwal."
+)
+
+
+def _area_param(value: str | None) -> int | None:
+    return int(value) if value and value.isdigit() else None
+
+
+# Keep the two deferred modules and their write routes unavailable together.
+@bp.before_request
+def _guard_deferred_pages() -> None:
+    if not current_app.config["SMP_ENABLE_DEFERRED_PAGES"] and request.endpoint in {
+        "web.timeline",
+        "web.timeline_save_baseline",
+        "web.timeline_clear_baseline",
+        "web.timeline_add_dependency",
+        "web.timeline_delete_dependency",
+        "web.daily_progress",
+        "web.daily_progress_save",
+        "web.daily_progress_delete",
+    }:
+        abort(404)
+
+
+def _timeline_url(area_id: int | None) -> str:
+    if area_id is None:
+        return url_for("web.timeline")
+    return url_for("web.timeline", area=area_id)
+
+
+@bp.get("/timeline")
+@login_required
+def timeline():
+    with Session(engine()) as s:
+        view = timeline_view(s, area_id=_area_param(request.args.get("area")))
+    return render_template(
+        "main/timeline.html",
+        nav_active="timeline",
+        page_title="Timeline Proyek",
+        view=view,
+    )
+
+
+@bp.post("/timeline/baseline")
+@login_required
+def timeline_save_baseline():
+    verify_csrf()
+    area_id = _area_param(request.form.get("area"))
+    with Session(engine()) as s:
+        try:
+            count = save_baseline(s)
+        except PlanningLockedError:
+            flash(LOCKED_MESSAGE, "warning")
+        else:
+            flash(f"Baseline disimpan untuk {count} item.", "success")
+    return redirect(_timeline_url(area_id))
+
+
+@bp.post("/timeline/baseline/clear")
+@login_required
+def timeline_clear_baseline():
+    verify_csrf()
+    area_id = _area_param(request.form.get("area"))
+    with Session(engine()) as s:
+        try:
+            clear_baseline(s)
+        except PlanningLockedError:
+            flash(LOCKED_MESSAGE, "warning")
+        else:
+            flash("Baseline dihapus.", "success")
+    return redirect(_timeline_url(area_id))
+
+
+@bp.post("/timeline/dependencies")
+@login_required
+def timeline_add_dependency():
+    verify_csrf()
+    area_id = _area_param(request.form.get("area"))
+    predecessor = _area_param(request.form.get("predecessor"))
+    successor = _area_param(request.form.get("successor"))
+    if predecessor is None or successor is None:
+        flash("Pilih item pendahulu dan penerus.", "warning")
+        return redirect(_timeline_url(area_id))
+    raw_lag = request.form.get("lag_days", "0").strip()
+    lag_days = int(raw_lag) if raw_lag.isdigit() else 0
+    with Session(engine()) as s:
+        try:
+            save_dependency(
+                s,
+                predecessor_id=predecessor,
+                successor_id=successor,
+                dep_type=request.form.get("dep_type", "FS"),
+                lag_days=lag_days,
+            )
+        except PlanningLockedError:
+            flash(LOCKED_MESSAGE, "warning")
+        except PlanningValidationError as exc:
+            flash(next(iter(exc.errors.values()), "Data tidak valid."), "warning")
+        else:
+            flash("Ketergantungan ditambahkan.", "success")
+    return redirect(_timeline_url(area_id))
+
+
+@bp.post("/timeline/dependencies/<int:dep_id>/delete")
+@login_required
+def timeline_delete_dependency(dep_id: int):
+    verify_csrf()
+    area_id = _area_param(request.form.get("area"))
+    with Session(engine()) as s:
+        try:
+            delete_dependency(s, dep_id)
+        except PlanningLockedError:
+            flash(LOCKED_MESSAGE, "warning")
+        except LookupError:
+            flash("Ketergantungan tidak ditemukan.", "warning")
+        else:
+            flash("Ketergantungan dihapus.", "success")
+    return redirect(_timeline_url(area_id))
+
+
+# ---------------------------------------------------------------------------
+# Progres harian per tim (P2)
+# ---------------------------------------------------------------------------
+def _daily_progress_page(
+    s: Session,
+    *,
+    form: dict[str, str] | None = None,
+    errors: dict[str, str] | None = None,
+    status: int = 200,
+):
+    view = progress_input_view(s)
+    return (
+        render_template(
+            "main/daily_progress.html",
+            nav_active="daily",
+            page_title="Progres Harian",
+            view=view,
+            form=form or {},
+            errors=errors or {},
+        ),
+        status,
+    )
+
+
+@bp.get("/daily-progress")
+@login_required
+def daily_progress():
+    with Session(engine()) as s:
+        page, status = _daily_progress_page(s)
+    return page, status
+
+
+@bp.post("/daily-progress")
+@login_required
+def daily_progress_save():
+    verify_csrf()
+    values = {
+        "item_id": request.form.get("item_id", ""),
+        "team_id": request.form.get("team_id", ""),
+        "progress_date": request.form.get("progress_date", ""),
+        "qty": request.form.get("qty", "").strip(),
+        "note": request.form.get("note", "").strip(),
+    }
+    item_id = _area_param(values["item_id"])
+    team_id = _area_param(values["team_id"])
+    day = parse_day(values["progress_date"])
+    if item_id is None or team_id is None:
+        with Session(engine()) as s:
+            page, status = _daily_progress_page(
+                s,
+                form=values,
+                errors={"item": "Pilih item dan tim."},
+                status=400,
+            )
+        return page, status
+    with Session(engine()) as s:
+        try:
+            save_entry(
+                s,
+                item_id=item_id,
+                team_id=team_id,
+                day=day or date.today(),
+                qty=values["qty"],
+                note=values["note"],
+            )
+        except PlanningValidationError as exc:
+            page, status = _daily_progress_page(
+                s, form=values, errors=exc.errors, status=400
+            )
+            return page, status
+    flash("Realisasi harian disimpan.", "success")
+    return redirect(url_for("web.daily_progress"))
+
+
+@bp.post("/daily-progress/<int:entry_id>/delete")
+@login_required
+def daily_progress_delete(entry_id: int):
+    verify_csrf()
+    with Session(engine()) as s:
+        try:
+            delete_entry(s, entry_id)
+        except LookupError:
+            flash("Entri realisasi tidak ditemukan.", "warning")
+        else:
+            flash("Entri realisasi dihapus.", "success")
+    return redirect(url_for("web.daily_progress"))

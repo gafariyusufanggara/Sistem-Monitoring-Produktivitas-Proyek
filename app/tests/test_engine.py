@@ -242,51 +242,33 @@ def test_ac3_dates_skip_weekend_and_holidays(app: Flask) -> None:
 
 
 # --------------------------------------------------------------------------
-# AC4 — estafet: item sejenis urutan ke-2+ mulai setelah item sebelumnya selesai,
-#        dengan skip logic untuk cakupan tanpa jenis itu.
+# AC4 — jadwal per tanggal: nomor urut cakupan tidak menggeser tanggal item.
 # --------------------------------------------------------------------------
-def test_ac4_relay_and_skip_logic(app: Flask) -> None:
+def test_ac4_dates_drive_schedule(app: Flask) -> None:
     with _session(app) as s:
         _settings(s)
         area = _area(s)
-        sc1 = _scope(s, area, 1, "SC-01")
-        sc2 = _scope(s, area, 2, "SC-02")  # tanpa jenis Support (skip)
-        sc3 = _scope(s, area, 3, "SC-03")
-        team = _team(s, "SUP-01")
+        # Urutan internal sengaja dibalik dari urutan tanggal.
+        sc_late = _scope(s, area, 2, "SC-02")
+        sc_early = _scope(s, area, 1, "SC-01")
         wt_sup = _type(s, "Support")
-        wt_wld = _type(s, "Welding", "Joint")
-
-        # sc1 Support: 18/6/1 -> 3 hari mulai Jum 2026-08-14 -> selesai Rab 19? pakai tanpa libur:
-        first = _item(
-            s, sc1, wt_sup, qty=18_000, daily=6_000,
-            start=date(2026, 8, 14), teams=[team],
+        early = _item(
+            s, sc_early, wt_sup, qty=12_000, daily=6_000,
+            start=date(2026, 8, 14), teams=[_team(s, "SUP-01")],
         )
-        # sc2 hanya Welding (Support dilewati)
-        _item(
-            s, sc2, wt_wld, qty=10_000, daily=5_000,
-            start=date(2026, 8, 14), teams=[_team(s, "WLD-01")],
-        )
-        # sc3 Support: estafet dari sc1 (skip sc2 karena tak punya Support)
-        third = _item(
-            s, sc3, wt_sup, qty=12_000, daily=6_000,
-            start=date(2026, 8, 14), teams=[team],
+        late = _item(
+            s, sc_late, wt_sup, qty=18_000, daily=6_000,
+            start=date(2026, 8, 17), teams=[_team(s, "SUP-02")],
         )
         s.commit()
 
         recalculate(s)
         s.commit()
 
-        first = _item_by_id(s, first.id)
-        third = _item_by_id(s, third.id)
-        # first: Jum14, Sen18, Sel19 (17 Agu? tidak ada libur di uji ini) ->
-        # tanpa pengecualian: Jum14, Sab15(kerja), Sen17? -> urut hari kerja.
-        # Lebih aman: cek third.start = hari kerja pertama setelah first.end.
-        from smp.services.calendar import next_working_day
-
-        assert third.planned_start_date == date(2026, 8, 14)  # input manual
-        expected_start = next_working_day(first.estimated_end_date)  # type: ignore[arg-type]
-        assert _buckets_for(s, third.id)[0].plan_date == expected_start
-        assert expected_start > first.estimated_end_date  # type: ignore[operator]
+        assert _buckets_for(s, early.id)[0].plan_date == date(2026, 8, 14)
+        assert _buckets_for(s, late.id)[0].plan_date == date(2026, 8, 17)
+        assert _item_by_id(s, early.id).estimated_start_date == date(2026, 8, 14)
+        assert _item_by_id(s, late.id).estimated_start_date == date(2026, 8, 17)
 
 
 # --------------------------------------------------------------------------

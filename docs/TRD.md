@@ -164,7 +164,7 @@ Stack, versi, dan alasan pemilihan ada di [STACK.md](STACK.md).
 | Bobot tersimpan | Cache untuk tampilan; total dan laporan dihitung dari effort | menjumlahkan bobot tersimpan | usulan agen (FR10) |
 | Penjadwalan hasil | Ditulis ulang penuh setiap hitung ulang | pembaruan bertahap | usulan agen (FR9) |
 | Packaging | PyInstaller `onedir` + `waitress` | `onefile`; Nuitka | keputusan pemilik (PRD §13 no. 10); rincian usulan agen |
-| Kode otomatis | Berurutan per entitas (`AREA-01`, `SC-01`, `WT-01`) | kode dari stempel waktu (prototipe) | usulan agen (PRD D15) |
+| Kode otomatis | Berurutan per entitas (`AREA-01`, `SC-01`); kode jenis item diisi pengguna dan unik | kode dari stempel waktu (prototipe) | usulan agen (PRD D15) |
 
 ## 7. Data design (high level)
 

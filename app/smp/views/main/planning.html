@@ -1,62 +1,65 @@
 {% extends "main/shell.html" %}
+{% from 'main/_planning_controls.html' import icon, dialog_close, dialog_cancel, dialog_save %}
 {% block title %}Area &amp; Pekerjaan{% endblock %}
 {% block content %}
-<section class="view" aria-labelledby="plan-title">
+<section class="view planning-group planning-workspace" aria-labelledby="plan-title">
   <header class="planning-header">
     <div class="planning-heading">
       <span class="page-icon" aria-hidden="true"><svg class="icon"><use href="#i-layers"/></svg></span>
       <h1 id="plan-title">Area &amp; Pekerjaan</h1>
-      <p>Susun cakupan dan item pekerjaan per area fasilitas. Bobot dan jadwal estafet dihitung otomatis.</p>
+      <p>Kelola cakupan, item pekerjaan, dan alokasi tim per area fasilitas.</p>
     </div>
     <div class="planning-header-actions">
       {% if not locked %}
-      <button id="addAreaBtn" class="btn btn-secondary" type="button" data-open-area><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah Area</button>
+      <button id="addAreaBtn" class="btn {{ 'btn-secondary' if areas else 'btn-primary' }}" type="button" data-open-area>{{ icon('plus') }}Tambah Area Fasilitas</button>
       {% endif %}
     </div>
   </header>
 
   {% if locked %}
-  <p id="planningLockNote" class="notice notice-warning" role="status">Baseline terkunci. Data tersedia untuk dibaca, tetapi tidak dapat diubah.</p>
+  <div id="planningLockNote" class="notice notice-warning" role="status">
+    <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"/></svg></span>
+    <p>Baseline terkunci. Area, cakupan, dan item pekerjaan tidak dapat diubah.</p>
+  </div>
   {% endif %}
 
   {% if not areas %}
   <div class="planning-empty">
-    <strong>Belum ada area</strong>
-    <span>Pilih Tambah Area untuk memulai.</span>
+    <strong>Belum ada area fasilitas</strong>
+    <span>{{ "Buka kunci baseline untuk menambah area." if locked else "Pilih Tambah Area Fasilitas untuk memulai." }}</span>
   </div>
   {% else %}
   <section class="card area-workspace" aria-labelledby="activeAreaTitle">
     <div class="area-workspace-top">
-      <span id="areaPickerLabel" class="area-label">Area fasilitas</span>
+      <span id="areaPickerLabel" class="area-label">Pilih area fasilitas</span>
       <div id="areaSelectorTabs" class="area-tabs" role="group" aria-labelledby="areaPickerLabel">
         {% for area in areas %}
-        <a class="area-tab" href="{{ url_for('planning.page', area=area.id) }}"{% if selected_area and area.id == selected_area.id %} aria-pressed="true" aria-current="page"{% else %} aria-pressed="false"{% endif %}>{{ area.name }}</a>
+        <a class="area-tab" href="{{ url_for('planning.page', area=area.id) }}"{% if selected_area and area.id == selected_area.id %} aria-current="page"{% endif %}>{{ area.name }}</a>
         {% endfor %}
       </div>
     </div>
     {% if selected_area %}
     <div class="area-summary">
       <div class="area-identity">
-        <h3 id="activeAreaTitle">{{ selected_area.name }}</h3>
+        <h2 id="activeAreaTitle">{{ selected_area.name }}</h2>
         <p id="activeAreaDescription">{{ selected_area.description }}</p>
       </div>
+      {% if not locked %}
       <div class="area-actions">
-        {% if not locked %}
-        <button id="addScopeBtn" class="btn btn-primary" type="button" data-open-scope><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah Cakupan</button>
         <div class="kebab-wrap">
-          <button class="btn btn-ghost btn-sm kebab" type="button" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Kelola area {{ selected_area.name }}" title="Kelola area"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
+          <button class="btn btn-ghost kebab" type="button" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Kelola area {{ selected_area.name }}" title="Kelola area"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
           <div class="kebab-menu" role="menu" hidden>
-            <button class="kebab-item" type="button" role="menuitem" data-open-area data-area-id="{{ selected_area.id }}">Edit area</button>
-            <button class="kebab-item danger" type="button" role="menuitem" data-delete-area data-area-id="{{ selected_area.id }}" data-area-name="{{ selected_area.name }}" {% if areas|length <= 1 %}disabled{% endif %}>Hapus area</button>
+            <button class="kebab-item" type="button" role="menuitem" tabindex="-1" data-open-area data-area-id="{{ selected_area.id }}">{{ icon('edit') }}Edit area</button>
+            <button class="kebab-item danger" type="button" role="menuitem" tabindex="-1" data-delete-area data-area-id="{{ selected_area.id }}" data-area-name="{{ selected_area.name }}" {% if areas|length <= 1 %}disabled{% endif %}>{{ icon('trash') }}Hapus area</button>
           </div>
         </div>
-        {% endif %}
       </div>
+      {% endif %}
       <dl id="areaMetrics" class="area-metrics" aria-label="Ringkasan area">
         <div><dt>Cakupan</dt><dd>{{ selected_area.scope_count }}</dd></div>
         <div><dt>Item pekerjaan</dt><dd>{{ selected_area.item_count }}</dd></div>
-        <div><dt>Bobot</dt><dd>{{ selected_area.weight_pct|pct }}%</dd></div>
-        <div><dt>Periode rencana</dt><dd>{% if selected_area.start and selected_area.end %}{{ selected_area.start|tgl }} – {{ selected_area.end|tgl }}{% else %}-{% endif %}</dd></div>
+        <div><dt>Bobot proyek</dt><dd>{{ selected_area.weight_pct|pct }}%</dd></div>
+        <div><dt>Periode rencana</dt><dd>{% if selected_area.start and selected_area.end %}{{ selected_area.start|tgl_range(selected_area.end) }}{% else %}Belum dijadwalkan{% endif %}</dd></div>
       </dl>
     </div>
     {% endif %}
@@ -65,13 +68,40 @@
   {% if selected_area %}
   <section class="planning-scopes" aria-labelledby="scopeListTitle">
     <div class="scope-list-head">
-      <div><h3 id="scopeListTitle">Cakupan pekerjaan</h3><p id="scopeCountBadge">{{ scopes|length }} cakupan, {{ selected_area.item_count }} item</p></div>
-      <div class="plan-search">
-        <label for="planningSearch">Cari pekerjaan</label>
-        <input id="planningSearch" class="input" type="search" placeholder="Nama item, cakupan, atau tim" autocomplete="off">
+      <div>
+        <h2 id="scopeListTitle">Cakupan pekerjaan</h2>
+        {% if scopes %}<p class="planning-guidance">Tanggal mulai terawal ditampilkan lebih dulu. Cakupan tanpa jadwal ada di akhir.</p>{% endif %}
+      </div>
+      <div class="scope-list-tools">
+        {% if scopes %}
+        <div class="plan-search">
+          <label for="planningSearch">Cari pekerjaan</label>
+          <input id="planningSearch" class="input" type="search" placeholder="Nama, kode, atau tim" autocomplete="off">
+        </div>
+        {% endif %}
+        {% if not locked %}
+        <button id="addScopeBtn" class="btn btn-primary" type="button" data-open-scope>{{ icon('plus') }}Tambah Cakupan</button>
+        {% endif %}
       </div>
     </div>
-    <p class="planning-guidance">Item sejenis di cakupan berikutnya dimulai setelah pekerjaan sebelumnya selesai, kecuali tanggal mulai dikunci manual.</p>
+    {% if not locked and not type_options %}
+    <p class="scope-catalog-help">Belum ada jenis item pekerjaan. <a href="{{ url_for('catalog.page', panel='Types') }}">Buka katalog jenis item pekerjaan</a> untuk menambahkannya.</p>
+    {% endif %}
+
+    {% if conflicts %}
+    <div class="notice notice-warning" role="status">
+      <span class="notice-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"/></svg></span>
+      <div class="notice-body">
+        <strong class="notice-title">Tumpang tindih jadwal tim terdeteksi</strong>
+        <p>Tim berikut dijadwalkan pada dua item pekerjaan di hari yang sama.{% if not locked %} Sesuaikan tanggal atau alokasi tim untuk menghindari bentrok. Simpan tetap tersedia.{% endif %}</p>
+        <ul>
+          {% for conflict in conflicts %}
+          <li><strong>{{ conflict.team_name }}</strong>: {{ conflict.item_a }} dan {{ conflict.item_b }}, {{ conflict.start|tgl_range(conflict.end) }} ({{ conflict.days }} hari kerja)</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% endif %}
 
     {% if not scopes %}
     <div class="planning-empty" id="planningEmpty">
@@ -79,103 +109,109 @@
       <span>{% if locked %}Buka kunci baseline untuk menambah cakupan.{% else %}Pilih Tambah Cakupan untuk memulai.{% endif %}</span>
     </div>
     {% else %}
+    <p id="scopeCountBadge" class="scope-results" role="status">{{ scopes|length }} cakupan, {{ selected_area.item_count }} item pekerjaan</p>
     <div id="scopesListContainer" class="scopes-list">
       {% for scope in scopes %}
-      <article class="card scope-card" tabindex="-1" data-planning-scope="{{ scope.id }}" data-scope-search="{{ (scope.name ~ ' ' ~ scope.items|map(attribute='type_name')|join(' '))|lower }}">
+      <article class="card scope-card" aria-labelledby="scopeHeading{{ scope.id }}" tabindex="-1" data-planning-scope="{{ scope.id }}" data-scope-search="{{ scope.name|lower }}">
         <div class="scope-head">
           <div class="scope-identity">
-            <span class="scope-seq" aria-label="Urutan {{ scope.sequence }}">{{ scope.sequence }}</span>
             <div class="scope-title">
-              <h4>{{ scope.name }}</h4>
-              <span class="scope-meta">
-                <span>{{ scope.item_count }} item</span>
-                <span>Bobot {{ scope.weight_pct|pct }}%</span>
-                {% if scope.start and scope.end %}<span>{{ scope.start|tgl }} – {{ scope.end|tgl }}</span>{% endif %}
-              </span>
+              <h3 id="scopeHeading{{ scope.id }}">{{ scope.name }}</h3>
+              <div class="scope-meta">
+                <span>{{ scope.item_count }} item pekerjaan</span>
+                <span>Bobot proyek: {{ scope.weight_pct|pct }}%</span>
+                <span>Periode rencana: {% if scope.start and scope.end %}{{ scope.start|tgl_range(scope.end) }}{% else %}Belum dijadwalkan{% endif %}</span>
+              </div>
             </div>
           </div>
           <div class="scope-actions">
             {% if not locked %}
-            <button class="btn btn-secondary btn-sm" type="button" data-open-item data-scope-id="{{ scope.id }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Tambah Item</button>
+            <button class="btn btn-secondary" type="button" data-open-item data-scope-id="{{ scope.id }}"{% if not type_options %} disabled{% endif %}>{{ icon('plus') }}Tambah Pekerjaan</button>
             <div class="kebab-wrap">
-              <button class="btn btn-ghost btn-sm kebab" type="button" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Kelola cakupan {{ scope.name }}" title="Kelola cakupan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
+              <button class="btn btn-ghost kebab" type="button" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Kelola cakupan {{ scope.name }}" title="Kelola cakupan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
               <div class="kebab-menu" role="menu" hidden>
-                <button class="kebab-item" type="button" role="menuitem" data-open-scope data-scope-id="{{ scope.id }}">Edit cakupan</button>
-                <button class="kebab-item" type="button" role="menuitem" data-move-scope data-scope-id="{{ scope.id }}" data-direction="-1" {% if loop.first %}disabled{% endif %}>Pindah ke atas</button>
-                <button class="kebab-item" type="button" role="menuitem" data-move-scope data-scope-id="{{ scope.id }}" data-direction="1" {% if loop.last %}disabled{% endif %}>Pindah ke bawah</button>
-                <button class="kebab-item danger" type="button" role="menuitem" data-delete-scope data-scope-id="{{ scope.id }}" data-scope-name="{{ scope.name }}">Hapus cakupan</button>
+                <button class="kebab-item" type="button" role="menuitem" tabindex="-1" data-open-scope data-scope-id="{{ scope.id }}">{{ icon('edit') }}Edit cakupan</button>
+                <button class="kebab-item danger" type="button" role="menuitem" tabindex="-1" data-delete-scope data-scope-id="{{ scope.id }}" data-scope-name="{{ scope.name }}">{{ icon('trash') }}Hapus cakupan</button>
               </div>
             </div>
             {% endif %}
           </div>
         </div>
 
+        {% if scope.items %}
         <div class="table-wrap scope-table-wrap">
           <table class="grid planning-items-table" role="table">
             <caption class="sr-only">Item pekerjaan di cakupan {{ scope.name }}</caption>
             <colgroup>
-              <col class="c-item"><col class="c-volume"><col class="c-weight"><col class="c-teams"><col class="c-capacity"><col class="c-period"><col class="c-actions">
+              <col class="c-number"><col class="c-item"><col class="c-volume"><col class="c-weight"><col class="c-teams"><col class="c-capacity"><col class="c-period">{% if not locked %}<col class="c-actions">{% endif %}
             </colgroup>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col">Item Pekerjaan</th>
-                <th scope="col">Volume Pekerjaan</th>
+                <th scope="col" class="cell-number" abbr="Nomor">No.</th>
+                <th scope="col">Item pekerjaan</th>
+                <th scope="col" class="cell-volume">Sisa volume</th>
                 <th scope="col" class="num">Bobot</th>
-                <th scope="col">Tim Pelaksana</th>
-                <th scope="col" class="num">Kapasitas Harian</th>
-                <th scope="col">Jadwal Rencana</th>
-                <th scope="col" class="num">Aksi</th>
+                <th scope="col">Tim pelaksana</th>
+                <th scope="col" class="num">Kapasitas harian</th>
+                <th scope="col">Jadwal rencana</th>
+                {% if not locked %}<th scope="col" class="cell-actions">Aksi</th>{% endif %}
               </tr>
             </thead>
             <tbody role="rowgroup">
               {% for item in scope.items %}
-              <tr role="row" class="planning-item-row" data-item-row data-search="{{ (item.type_name ~ ' ' ~ item.uom ~ ' ' ~ item.team_names|join(' '))|lower }}">
+              <tr role="row" class="planning-item-row" data-item-row data-search="{{ (item.type_name ~ ' ' ~ item.type_code ~ ' ' ~ item.uom ~ ' ' ~ item.team_names|join(' '))|lower }}">
+                <td role="cell" class="cell-number" data-label="No.">{{ loop.index }}</td>
                 <td role="cell" class="cell-item" data-label="Item pekerjaan">
                   <strong>{{ item.type_name }}</strong>
-                  <span class="cell-note">{{ item.duration }} hari kerja{% if item.has_error %} · <span class="badge badge-warning-subtle">Perlu tim aktif</span>{% endif %}</span>
+                  <span class="cell-note">Kode: {{ item.type_code }}</span>
                 </td>
-                <td role="cell" class="cell-volume" data-label="Volume">
+                <td role="cell" class="cell-volume" data-label="Sisa volume">
                   <strong>{{ item.remaining|vol }} {{ item.uom }}</strong>
-                  <span class="cell-note">Target {{ item.qty_target|vol }} / terpasang {{ item.installed|vol }}</span>
+                  <span class="cell-note">Target: {{ item.qty_target|vol }} {{ item.uom }}</span>
+                  <span class="cell-note">Terpasang: {{ (item.installed + item.actual)|vol }} {{ item.uom }}</span>
                 </td>
                 <td role="cell" class="num cell-weight" data-label="Bobot"><strong>{{ item.weight_pct|pct }}%</strong></td>
-                <td role="cell" class="cell-teams" data-label="Tim">
+                <td role="cell" class="cell-teams" data-label="Tim pelaksana">
                   <div class="planning-team-list">
-                    {% for name in item.team_names %}<span class="badge badge-primary">{{ name }}</span>{% else %}-{% endfor %}
+                    {% for name in item.team_names %}<span class="badge badge-primary">{{ name }}</span>{% else %}<span class="cell-note">Belum ada tim</span>{% endfor %}
                   </div>
+                  {% if item.id in conflicting_item_ids %}
+                  <span class="badge badge-warning-subtle planning-conflict-badge">{{ icon('alert') }}<span>Jadwal bentrok</span></span>
+                  {% endif %}
                 </td>
                 <td role="cell" class="num cell-capacity" data-label="Kapasitas harian">
-                  <strong>{{ item.capacity|vol }} {{ item.uom }}</strong>
-                  <span class="cell-note">{{ item.daily_plan|vol }} per tim</span>
+                  <strong>{{ item.capacity|vol }} {{ item.uom }}/hari</strong>
+                  {% if item.capacity %}<span class="cell-note">{{ item.rate_note }}</span>{% endif %}
                 </td>
-                <td role="cell" class="cell-period" data-label="Periode">
-                  <strong>{% if item.start and item.end %}{{ item.start|tgl }} – {{ item.end|tgl }}{% else %}-{% endif %}</strong>
-                  <span class="cell-note">{% if item.has_error %}Tanpa tim aktif{% elif item.origin == 'chain' %}Estafet{% elif item.origin == 'manual' %}Manual{% else %}Mulai awal{% endif %}</span>
+                <td role="cell" class="cell-period" data-label="Jadwal rencana">
+                  <strong>{% if item.start and item.end %}{{ item.start|tgl_range(item.end) }}{% elif item.start %}Mulai {{ item.start|tgl }}, selesai belum diketahui{% else %}Belum dijadwalkan{% endif %}</strong>
+                  {% if item.has_error %}<span class="badge badge-warning-subtle">{{ 'Jadwal belum lengkap' if item.team_ids else 'Perlu tim aktif' }}</span>{% elif item.start %}<span class="cell-note">{{ item.duration }} hari kerja tersisa</span>{% endif %}
                 </td>
+                {% if not locked %}
                 <td role="cell" class="cell-actions" data-label="Aksi">
-                  {% if not locked %}
                   <div class="kebab-wrap">
-                    <button type="button" class="btn btn-ghost btn-sm kebab" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Aksi untuk {{ item.type_name }}" title="Aksi"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
+                    <button type="button" class="btn btn-ghost btn-sm kebab" data-kebab aria-haspopup="menu" aria-expanded="false" aria-label="Kelola {{ item.type_name }} ({{ item.type_code }}) di {{ scope.name }}" title="Aksi"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
                     <div class="kebab-menu" role="menu" hidden>
-                      <button class="kebab-item" type="button" role="menuitem" data-open-item data-scope-id="{{ scope.id }}" data-item-id="{{ item.id }}">Edit item</button>
-                      <button class="kebab-item danger" type="button" role="menuitem" data-delete-item data-item-id="{{ item.id }}" data-item-name="{{ item.type_name }}">Hapus item</button>
+                      <button class="kebab-item" type="button" role="menuitem" tabindex="-1" data-open-item data-scope-id="{{ scope.id }}" data-item-id="{{ item.id }}">{{ icon('edit') }}Edit item</button>
+                      <button class="kebab-item danger" type="button" role="menuitem" tabindex="-1" data-delete-item data-item-id="{{ item.id }}" data-item-name="{{ item.type_name }}">{{ icon('trash') }}Hapus item</button>
                     </div>
                   </div>
-                  {% else %}-{% endif %}
                 </td>
+                {% endif %}
               </tr>
-              {% else %}
-              <tr role="row"><td role="cell" colspan="7" class="table-empty-cell">Belum ada item pekerjaan di cakupan ini.</td></tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
+        {% else %}
+        <p class="scope-empty">Belum ada item pekerjaan di cakupan ini.</p>
+        {% endif %}
       </article>
       {% endfor %}
     </div>
     <div class="planning-empty" id="planningSearchEmpty" hidden>
-      <strong>Tidak ada item yang cocok</strong>
-      <span>Tidak ditemukan item pekerjaan untuk kata kunci tersebut di area ini.</span>
+      <strong>Tidak ada hasil yang cocok</strong>
+      <span>Coba nama, kode, atau tim yang lain di area ini.</span>
     </div>
     {% endif %}
   </section>
@@ -184,78 +220,75 @@
 </section>
 
 {% if not locked %}
-<dialog id="areaModal" class="modal-backdrop setup-modal" aria-labelledby="areaTitle"{% if modal == 'area' %} data-open{% endif %}>
+<dialog id="areaModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="areaTitle"{% if modal == 'area' %} data-open{% endif %}>
   <div class="modal-card">
     <div class="modal-head light">
-      <h3 id="areaTitle">{{ 'Edit Area Fasilitas' if editing_id else 'Tambah Area Fasilitas' }}</h3>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      <h3 id="areaTitle">{{ 'Edit Area Fasilitas' if editing_id and modal == 'area' else 'Tambah Area Fasilitas' }}</h3>
+      {{ dialog_close() }}
     </div>
-    <form id="areaForm" class="modal-body" method="post" action="{{ url_for('planning.update_area', area_id=editing_id) if editing_id else url_for('planning.create_area') }}" data-create-url="{{ url_for('planning.create_area') }}" novalidate>
+    <form id="areaForm" class="modal-body" method="post" action="{{ url_for('planning.update_area', area_id=editing_id) if editing_id and modal == 'area' else url_for('planning.create_area') }}" data-create-url="{{ url_for('planning.create_area') }}" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="area" value="{{ selected_area.id if selected_area else '' }}">
       <div class="field">
         <label for="areaName">Nama area fasilitas *</label>
-        <input id="areaName" name="name" class="input" autofocus value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="areaNameErr"{% endif %}>
+        <input id="areaName" name="name" class="input" required autofocus value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="areaNameErr"{% endif %}>
         <p class="field-error" id="areaNameErr"{% if not errors.get('name') %} hidden{% endif %}>{{ errors.get('name', '') }}</p>
       </div>
       <div class="field">
-        <label for="areaDescription">Deskripsi</label>
+        <label for="areaDescription">Deskripsi area (opsional)</label>
         <textarea id="areaDescription" name="description" class="input" rows="3">{{ form.get('description', '') }}</textarea>
       </div>
     </form>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
-      <button class="btn btn-primary" type="submit" form="areaForm">Simpan Area</button>
+      {{ dialog_cancel() }}
+      {{ dialog_save('areaForm', 'Simpan Area') }}
     </div>
   </div>
 </dialog>
 
-<dialog id="scopeModal" class="modal-backdrop setup-modal" aria-labelledby="scopeTitle"{% if modal == 'scope' %} data-open{% endif %}>
+<dialog id="scopeModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="scopeTitle"{% if modal == 'scope' %} data-open{% endif %}>
   <div class="modal-card">
     <div class="modal-head light">
-      <h3 id="scopeTitle">{{ 'Edit Cakupan' if editing_id else 'Tambah Cakupan' }}</h3>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      <h3 id="scopeTitle">{{ 'Edit Cakupan' if editing_id and modal == 'scope' else 'Tambah Cakupan' }}</h3>
+      {{ dialog_close() }}
     </div>
-    <form id="scopeForm" class="modal-body" method="post" action="{{ url_for('planning.update_scope', scope_id=editing_id) if editing_id else url_for('planning.create_scope') }}" data-create-url="{{ url_for('planning.create_scope') }}" novalidate>
+    <form id="scopeForm" class="modal-body" method="post" action="{{ url_for('planning.update_scope', scope_id=editing_id) if editing_id and modal == 'scope' else url_for('planning.create_scope') }}" data-create-url="{{ url_for('planning.create_scope') }}" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="area_id" value="{{ selected_area.id if selected_area else '' }}">
       <input type="hidden" name="area" value="{{ selected_area.id if selected_area else '' }}">
       <div class="field">
+        <p class="field-help">Area fasilitas: {{ selected_area.name }}</p>
         <label for="scopeName">Nama cakupan *</label>
-        <input id="scopeName" name="name" class="input" placeholder="Contoh: Instalasi pipa area proses" autofocus value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="scopeNameErr"{% endif %}>
+        <input id="scopeName" name="name" class="input" required placeholder="Contoh: Instalasi pipa area proses" autofocus value="{{ form.get('name', '') }}"{% if errors.get('name') %} aria-invalid="true" aria-describedby="scopeNameErr"{% endif %}>
         <p class="field-error" id="scopeNameErr"{% if not errors.get('name') %} hidden{% endif %}>{{ errors.get('name', '') }}</p>
-      </div>
-      <div class="field">
-        <label for="scopeSequence">Urutan pengerjaan *</label>
-        <input id="scopeSequence" name="sequence" type="number" min="1" class="input mono-num" value="{{ form.get('sequence', (scopes|length + 1)) }}">
-        <span class="field-help">Nomor lebih kecil dikerjakan lebih dulu.</span>
       </div>
     </form>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
-      <button class="btn btn-primary" type="submit" form="scopeForm">Simpan Cakupan</button>
+      {{ dialog_cancel() }}
+      {{ dialog_save('scopeForm', 'Simpan Cakupan') }}
     </div>
   </div>
 </dialog>
 
-<dialog id="itemModal" class="modal-backdrop setup-modal" aria-labelledby="itemTitle" aria-describedby="itemSub"{% if modal == 'item' %} data-open{% endif %}>
+<dialog id="itemModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="itemTitle" aria-describedby="itemSub"{% if modal == 'item' %} data-open{% endif %}>
   <div class="modal-card item-modal">
     <div class="modal-head light">
-      <div><h3 id="itemTitle">{{ 'Edit Item Pekerjaan' if editing_id else 'Tambah Item Pekerjaan' }}</h3><p id="itemSub"></p></div>
-      <form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Tutup"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></form>
+      <div><h3 id="itemTitle">{{ 'Edit Item Pekerjaan' if editing_id and modal == 'item' else 'Tambah Pekerjaan' }}</h3><p id="itemSub" class="card-sub">{% for scope in scopes if scope.id|string == form.get('scope_id', '')|string %}Cakupan: {{ scope.name }}{% endfor %}</p></div>
+      {{ dialog_close() }}
     </div>
-    <form id="itemForm" class="modal-body item-modal-body" method="post" action="{{ url_for('planning.update_item', item_id=editing_id) if editing_id else url_for('planning.create_item') }}" data-create-url="{{ url_for('planning.create_item') }}" novalidate>
+    <form id="itemForm" class="modal-body item-modal-body" method="post" action="{{ url_for('planning.update_item', item_id=editing_id) if editing_id and modal == 'item' else url_for('planning.create_item') }}" data-create-url="{{ url_for('planning.create_item') }}" data-default-start="{{ default_start }}" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="scope_id" id="itemScopeId" value="{{ form.get('scope_id', '') }}">
+      <input type="hidden" name="schedule_by_team" value="1">
       <input type="hidden" name="item_id" id="itemId" value="{{ editing_id or '' }}">
       <input type="hidden" name="area_id" value="{{ selected_area.id if selected_area else '' }}">
       <input type="hidden" name="area" value="{{ selected_area.id if selected_area else '' }}">
       <div class="item-modal-main">
         <section class="item-form-section" aria-labelledby="itemIdentityTitle">
-          <h4 id="itemIdentityTitle">Pekerjaan &amp; volume</h4>
+          <h4 id="itemIdentityTitle">Rincian Pekerjaan</h4>
           <div class="field">
-            <label for="itemTypeId">Jenis pekerjaan *</label>
-            <select id="itemTypeId" name="type_id" class="input" autofocus>
+            <label for="itemTypeId">Jenis item pekerjaan *</label>
+            <select id="itemTypeId" name="type_id" class="input" required autofocus{% if errors.get('type') %} aria-invalid="true" aria-describedby="itemTypeErr"{% endif %}>
               {% for type in type_options %}
               <option value="{{ type.id }}" data-uom="{{ type.default_uom }}"{% if form.get('type_id')|string == type.id|string %} selected{% endif %}>{{ type.name }} ({{ type.default_uom }})</option>
               {% endfor %}
@@ -265,12 +298,12 @@
           <div class="item-form-grid item-form-grid-three">
             <div class="field">
               <label for="itemQty">Target volume *</label>
-              <input id="itemQty" name="qty_target" type="number" min="0" step="any" class="input" value="{{ form.get('qty_target', '') }}"{% if errors.get('qty') %} aria-invalid="true" aria-describedby="itemQtyErr"{% endif %}>
+              <input id="itemQty" name="qty_target" type="number" min="0" step="any" class="input" required value="{{ form.get('qty_target', '') }}"{% if errors.get('qty') %} aria-invalid="true" aria-describedby="itemQtyErr"{% endif %}>
               <p class="field-error" id="itemQtyErr"{% if not errors.get('qty') %} hidden{% endif %}>{{ errors.get('qty', '') }}</p>
             </div>
             <div class="field">
-              <label for="itemInstalled">Sudah terpasang</label>
-              <input id="itemInstalled" name="installed_to_date" type="number" min="0" step="any" class="input" value="{{ form.get('installed_to_date', '0') }}"{% if errors.get('installed') %} aria-invalid="true" aria-describedby="itemInstalledErr"{% endif %}>
+              <label for="itemInstalled">Terpasang awal</label>
+              <input id="itemInstalled" name="installed_to_date" type="number" min="0" step="any" class="input" value="{{ form.get('installed_to_date', '0') }}"{% if errors.get('installed') %} aria-invalid="true"{% endif %} aria-describedby="itemInstalledHelp{% if errors.get('installed') %} itemInstalledErr{% endif %}">
               <p class="field-error" id="itemInstalledErr"{% if not errors.get('installed') %} hidden{% endif %}>{{ errors.get('installed', '') }}</p>
             </div>
             <div class="field">
@@ -278,18 +311,14 @@
               <input id="itemRemaining" class="input" readonly value="">
             </div>
           </div>
+          <p class="field-help" id="itemInstalledHelp">Terpasang awal adalah volume sebelum pencatatan progres harian.</p>
         </section>
         <section class="item-form-section" aria-labelledby="itemTeamTitle">
-          <h4 id="itemTeamTitle">Tim &amp; produksi</h4>
-          <div class="field item-production-field">
-            <label for="itemDailyPlan">Produksi per tim per hari *</label>
-            <input id="itemDailyPlan" name="daily_plan_per_team" type="number" min="0.001" step="any" class="input" value="{{ form.get('daily_plan_per_team', '') }}"{% if errors.get('daily') %} aria-invalid="true" aria-describedby="itemDailyErr"{% endif %}>
-            <p class="field-error" id="itemDailyErr"{% if not errors.get('daily') %} hidden{% endif %}>{{ errors.get('daily', '') }}</p>
-          </div>
-          <fieldset class="team-picker" aria-describedby="itemTeamHelp" tabindex="-1">
-            <legend>Tim pelaksana</legend>
+          <h4 id="itemTeamTitle">Tim Pelaksana</h4>
+          <fieldset class="team-picker" aria-describedby="itemTeamHelp{% if errors.get('teams') %} itemTeamsErr{% endif %}" tabindex="-1">
+            <legend>Pilih Tim</legend>
             <div class="team-picker-meta">
-              <p id="itemTeamHelp">Pilih minimal satu tim jika volume masih tersisa.</p>
+              <p id="itemTeamHelp">Pilih minimal satu tim aktif jika volume masih tersisa.</p>
               <p id="itemTeamCount" aria-live="polite"></p>
             </div>
             <div id="itemTeams" class="team-option-grid">
@@ -298,48 +327,99 @@
                 <input type="checkbox" name="team_ids" value="{{ team.id }}"{% if form.get('team_ids') and team.id|string in form.get('team_ids').split(',') %} checked{% endif %}>
                 <span class="team-option-body"><strong>{{ team.name }}</strong><small>{{ team.headcount }} orang</small></span>
               </label>
+              {% else %}
+              <p class="field-help">Belum ada tim aktif. <a href="{{ url_for('catalog.page') }}">Kelola tim di katalog</a>.</p>
               {% endfor %}
             </div>
             <p class="field-error" id="itemTeamsErr"{% if not errors.get('teams') %} hidden{% endif %}>{{ errors.get('teams', '') }}</p>
           </fieldset>
-        </section>
-        <section class="item-form-section" aria-labelledby="itemScheduleTitle">
-          <h4 id="itemScheduleTitle">Jadwal mulai</h4>
-          <div class="item-schedule-row">
-            <label class="override-option">
-              <input id="itemOverride" name="is_overridden" type="checkbox" value="1" aria-describedby="itemScheduleHelp"{% if form.get('is_overridden') %} checked{% endif %}>
-              <span><strong>Kunci tanggal mulai</strong><small id="itemScheduleHelp">Jika tidak dikunci, sistem mengikuti jadwal estafet.</small></span>
-            </label>
-            <div class="field" id="itemStartField" hidden>
-              <label for="itemStart">Tanggal mulai manual *</label>
-              <input id="itemStart" name="planned_start_date" type="date" class="input" value="{{ form.get('planned_start_date', '') }}"{% if errors.get('start') %} aria-invalid="true" aria-describedby="itemStartErr"{% endif %}>
-              <p class="field-error" id="itemStartErr"{% if not errors.get('start') %} hidden{% endif %}>{{ errors.get('start', '') }}</p>
+          <div class="field" id="itemCompletedStartField" hidden>
+            <label for="itemCompletedStart">Tanggal mulai pekerjaan yang sudah selesai</label>
+            <input id="itemCompletedStart" name="completed_start" type="date" class="input" disabled value="{{ form.get('planned_start_date', '') }}" aria-describedby="itemCompletedStartHelp itemStartErr"{% if errors.get('start') %} aria-invalid="true"{% endif %}>
+            <span class="field-help" id="itemCompletedStartHelp">Diperlukan hanya untuk pekerjaan pertama yang sudah selesai tanpa tim.</span>
+          </div>
+          <p class="field-error" id="itemStartErr"{% if not errors.get('start') %} hidden{% endif %}>{{ errors.get('start', '') }}</p>
+          <div id="itemTeamRates" class="team-rate-panel" hidden>
+            <div class="team-rate-head">
+              <h5>Jadwal dan Produksi per Tim</h5>
+              <p class="field-help" id="itemTeamWindowHelp">Tanggal selesai membatasi penugasan tim, bukan tanggal selesainya pekerjaan. Jadwal tetap mengikuti kalender kerja dan ketergantungan.</p>
             </div>
+            <div class="team-rate-list">
+              {% for team in active_teams %}
+              {% set window = form.get('team_windows', {}).get(team.id, ('', '')) %}
+              <fieldset class="team-rate-row" data-team-rate="{{ team.id }}" aria-describedby="itemTeamWindowHelp" hidden>
+                <legend class="sr-only">{{ team.name }}</legend>
+                <div class="team-rate-identity" aria-hidden="true">
+                  <strong>{{ team.name }}</strong>
+                  <small>{{ team.headcount }} orang</small>
+                </div>
+                <div class="team-window-fields">
+                  <div class="field">
+                    <label for="itemTeamRate{{ team.id }}">Produksi harian <span class="req" aria-hidden="true">*</span> <span class="team-rate-unit" data-rate-unit>Unit/hari</span></label>
+                    <input id="itemTeamRate{{ team.id }}" name="team_daily_plan_{{ team.id }}" type="number" min="0.001" step="any" inputmode="decimal" class="input" value="{{ form.get('team_daily', {}).get(team.id|string, '') }}" disabled>
+                  </div>
+                  {% set end_field = 'team_end_' ~ team.id %}
+                  <label class="team-end-toggle">
+                    <input type="checkbox" role="switch" data-team-end-toggle aria-controls="{{ end_field }}_field"{% if window[1] or errors.get(end_field) %} checked{% endif %} disabled>
+                    <span>Batasi Tanggal Penugasan</span>
+                  </label>
+                  <input type="hidden" name="{{ end_field }}" value="" data-team-end-clear disabled>
+                  {% for key, label in [('start', 'Tanggal Mulai'), ('end', 'Tanggal Selesai')] %}
+                  {% set field = 'team_' ~ key ~ '_' ~ team.id %}
+                  {% set error = errors.get(field, '') %}
+                  <div class="field"{% if key == 'end' %} id="{{ field }}_field" data-team-end-field{% if not window[1] and not error %} hidden{% endif %}{% endif %}>
+                    <label for="{{ field }}">{{ label }} <span class="req" aria-hidden="true">*</span></label>
+                    <input id="{{ field }}" name="{{ field }}" type="date" class="input" value="{{ window[loop.index0] or '' }}" data-team-window{% if key == 'start' %} data-team-start{% endif %} disabled{% if error %} aria-invalid="true" aria-describedby="{{ field }}_error"{% endif %}>
+                    <div aria-live="polite">
+                      <p class="field-error" id="{{ field }}_error"{% if not error %} hidden{% endif %}>{{ error }}</p>
+                    </div>
+                  </div>
+                  {% endfor %}
+                </div>
+                <div role="status">
+                  <div class="notice notice-warning item-conflict-notice" data-team-conflict hidden>
+                    <span class="notice-icon" aria-hidden="true">{{ icon('alert') }}</span>
+                    <div class="notice-body">
+                      <strong class="notice-title">Jadwal {{ team.name }} bentrok</strong>
+                      <ul></ul>
+                      <p>Tetap bisa disimpan.</p>
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+              {% endfor %}
+            </div>
+            <p class="team-rate-total">Kapasitas gabungan <strong id="itemRateTotal">—</strong></p>
           </div>
         </section>
       </div>
       <section class="item-preview-section" aria-labelledby="itemPreviewTitle">
-        <h4 id="itemPreviewTitle">Estimasi sebelum simpan</h4>
-        <dl id="itemPreview" class="item-preview-grid" aria-live="polite"></dl>
+        <h4 id="itemPreviewTitle">Pratinjau Estimasi</h4>
+        <dl id="itemPreview" class="item-preview-grid" aria-live="polite">
+          <div class="preview-placeholder"><dt>Status</dt><dd>Isi target volume untuk melihat estimasi.</dd></div>
+        </dl>
+        <div role="status">
+          <p id="itemCapacityNote" class="item-capacity-note" hidden></p>
+        </div>
       </section>
     </form>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary">Batal</button></form>
-      <button class="btn btn-primary" type="submit" form="itemForm">Simpan Item</button>
+      {{ dialog_cancel() }}
+      {{ dialog_save('itemForm', 'Simpan Item') }}
     </div>
   </div>
 </dialog>
 
-<dialog id="confirmModal" class="modal-backdrop setup-modal" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+<dialog id="confirmModal" class="modal-backdrop setup-modal planning-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
   <div class="modal-card">
     <div class="modal-head light"><h3 id="confirmTitle"></h3></div>
     <div class="modal-body"><p id="confirmBody"></p></div>
     <div class="modal-foot">
-      <form method="dialog"><button class="btn btn-secondary" autofocus>Batal</button></form>
+      {{ dialog_cancel(true) }}
       <form id="confirmForm" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="area" value="{{ selected_area.id if selected_area else '' }}">
-        <button id="confirmBtn" class="btn btn-primary" type="submit"></button>
+        <button id="confirmBtn" class="btn btn-primary" type="submit">{{ icon('trash') }}<span data-action-label></span></button>
       </form>
     </div>
   </div>

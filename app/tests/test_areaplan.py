@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from smp import create_app
-from smp.models import FacilityArea, Scope, Team, WorkItemType
+from smp.models import (
+    DailyPlanBucket,
+    FacilityArea,
+    Scope,
+    ScopeWorkItem,
+    Team,
+    WorkItemType,
+)
 
 PASSWORD = "rahasia-panjang-1"
 EMAIL = "admin@example.test"
@@ -100,7 +108,7 @@ def _create_item(
     token = _csrf(client.get("/catalog").get_data(as_text=True))
     client.post(
         "/catalog/types",
-        data={"csrf_token": token, "name": type_name, "uom": "Unit"},
+        data={"csrf_token": token, "code": type_name, "name": type_name, "uom": "Unit"},
     )
     type_id = _get_id(app, WorkItemType, "name", type_name)
     team_id = _get_id(app, Team, "code", "SUP-01")
@@ -197,7 +205,9 @@ def test_area_plan_switch_is_progressive(client: FlaskClient) -> None:
 def test_area_plan_renders_hierarchy(client: FlaskClient, app: Flask) -> None:
     _seed(client, app)
     html = client.get("/area-plan").get_data(as_text=True)
-    assert "Rencana Area &amp; Estafet Cakupan" in html
+    assert '<h1 id="areaPlanTitle">Rencana Area</h1>' in html
+    assert "assignment-arrow" not in html
+    assert "Estafet Cakupan" not in html
     assert 'id="apScopeBadge" class="card-meta">3 cakupan' in html
     assert "Area A" in html
     assert "Area B" in html
@@ -208,11 +218,50 @@ def test_area_plan_renders_hierarchy(client: FlaskClient, app: Flask) -> None:
     assert ">Bobot</span>" in html
     assert "Tim terlibat" in html
     assert "Peta Hierarki Area" in html
-    assert "Urutan Estafet Cakupan" in html
+    assert "Daftar Cakupan" in html
     assert 'id="apExpandBtn"' in html
     assert 'id="diagramModal"' in html
     assert "js/areaplan.js" in html
     assert "Man-Hours" not in html
+
+
+def test_area_plan_table_groups_scopes_by_area(client: FlaskClient, app: Flask) -> None:
+    _, area_b = _seed(client, app)
+    empty_area = _create_area(client, app, 'Area Kosong')
+    html = client.get('/area-plan').get_data(as_text=True)
+    groups = re.findall(r'<tbody class="ap-scope-group" role="rowgroup">(.*?)</tbody>', html, re.DOTALL)
+    expected = [('Area A', ('Cakupan 1', 'Cakupan 2')), ('Area B', ('Cakupan B1',))]
+    assert len(groups) == len(expected)
+    for group, (name, scopes) in zip(groups, expected, strict=True):
+        assert f'<span data-ap-group-label>{name}' in group
+        assert 'aria-expanded="true" hidden' in group
+        assert '<th role="rowheader" scope="rowgroup" colspan="6">' in group
+        assert group.count('<tr role="row" class="ap-scope-row">') == len(scopes)
+        for sequence, scope in enumerate(scopes, start=1):
+            assert f'<span class="ap-seq">{sequence:02d}</span>' in group
+            assert f'<strong>{scope}</strong>' in group
+
+    filtered = client.get(f'/area-plan?area={area_b}').get_data(as_text=True)
+    assert filtered.count('<tbody class="ap-scope-group" role="rowgroup">') == 1
+    assert '<span data-ap-group-label>Area B' in filtered
+    assert '<span data-ap-group-label>Area A' not in filtered
+    empty = client.get(f'/area-plan?area={empty_area}').get_data(as_text=True)
+    assert '<tbody class="ap-scope-group" role="rowgroup">' not in empty
+    assert 'colspan="6" class="table-empty-cell">Belum ada cakupan pada filter area ini.' in empty
+
+
+def test_area_plan_table_numbers_match_diagram_order(client: FlaskClient, app: Flask) -> None:
+    area, _ = _seed(client, app)
+    early_scope = _create_scope(client, app, area, 'Cakupan mulai lebih awal', 3)
+    _create_item(
+        client, app, area_id=area, scope_id=early_scope, type_name='Electrical', start='2026-01-02',
+    )
+
+    html = client.get(f'/area-plan?area={area}').get_data(as_text=True)
+    diagram = re.findall(r'Urutan tampil </span>(\d+)</span>\s*<span class="ap-node-text">\s*<strong>([^<]+)', html)
+    table = re.findall(r'class="ap-seq">(\d+)</span></td>\s*<td[^>]+><strong>([^<]+)', html)
+    expected = [('01', 'Cakupan mulai lebih awal'), ('02', 'Cakupan 1'), ('03', 'Cakupan 2')]
+    assert diagram == table == expected
 
 
 def test_area_plan_scope_cards_show_distinct_team_count(
@@ -232,7 +281,11 @@ def test_area_plan_scope_cards_show_distinct_team_count(
 
     for path in ("/area-plan", f"/area-plan?area={area_a}"):
         html = client.get(path).get_data(as_text=True)
-        assert "<strong>Cakupan 1</strong><span>2 item · 1 tim</span>" in html
+        assert re.search(
+            r'<strong>Cakupan 1</strong>\s*'
+            r'<span class="ap-node-stats"><span>2 item</span><span>1 tim</span></span>',
+            html,
+        )
         assert '<span class="assignment-date">5 Jan 2026' in html
         assert '<span class="assignment-date">-</span>' in html
 
@@ -244,6 +297,8 @@ def test_area_plan_scope_cards_open_item_detail(
     _seed(client, app)
     html = client.get("/area-plan").get_data(as_text=True)
     assert 'id="apScopeModal"' in html
+    assert 'aria-labelledby="apScopeModalTitle"' in html
+    assert "apScopeModalSub" not in html
     assert 'class="ap-scope-node" data-scope-id=' in html
 
     payload = re.search(r'id="areaPlanData">(.*?)</script>', html, re.DOTALL)
@@ -262,6 +317,53 @@ def test_area_plan_scope_cards_open_item_detail(
             "teams": ["Tim Support 01"],
         }
     ]
+
+
+def test_area_plan_duration_counts_distinct_positive_dates(
+    client: FlaskClient, app: Flask
+) -> None:
+    area_id, _ = _seed(client, app)
+    scope_id = _get_id(app, Scope, "name", "Cakupan 1")
+    empty_id = _create_scope(client, app, area_id, "Belum terjadwal", 3)
+    _create_item(
+        client, app, area_id=area_id, scope_id=scope_id,
+        type_name="Insulation", start="2026-01-06",
+    )
+    with Session(app.extensions["smp_engine"]) as s:
+        team_id = s.scalar(select(Team.id))
+        assert team_id is not None
+        items = s.scalars(select(ScopeWorkItem).where(ScopeWorkItem.scope_id == scope_id)).all()
+        assert len(items) == 2
+        s.add(DailyPlanBucket(
+            scope_work_item_id=items[0].id, team_id=team_id,
+            plan_date=date(2026, 1, 4), planned_qty=0, planned_weight_percentage=0,
+        ))
+        s.commit()
+
+    html = client.get(f"/area-plan?area={area_id}").get_data(as_text=True)
+    payload = re.search(r'id="areaPlanData">(.*?)</script>', html, re.DOTALL)
+    assert payload
+    scopes = {scope["id"]: scope for scope in json.loads(payload.group(1))}
+    assert scopes[scope_id]["workdays"] == 11
+    assert scopes[empty_id]["workdays"] == 0
+
+    for scope_key in (scope_id, empty_id):
+        card = re.search(rf'data-scope-id="{scope_key}"[^>]*>(.*?)</button>', html, re.DOTALL)
+        assert card
+        duration = f'Durasi: {scopes[scope_key]["workdays"]} hari kerja'
+        assert duration in card.group(1)
+        assert card.group(1).index(duration) < card.group(1).index('class="assignment-date"')
+
+    headers = re.findall(r'<th role="columnheader"[^>]*>([^<]+)</th>', html)
+    assert headers == ['No.', 'Cakupan', 'Item Pekerjaan', 'Bobot', 'Periode', 'Durasi']
+    rows = re.findall(r'<tr role="row" class="ap-scope-row">(.*?)</tr>', html, re.DOTALL)
+    for name, workdays in [('Cakupan 1', 11), ('Belum terjadwal', 0)]:
+        row = next(row for row in rows if f'<strong>{name}</strong>' in row)
+        columns = re.findall(r'<td role="cell" data-label="([^"]+)"[^>]*>(.*?)</td>', row, re.DOTALL)
+        assert len(columns) == 6
+        assert columns[-4][0] == 'Item Pekerjaan'
+        assert columns[-2][0] == 'Periode'
+        assert columns[-1] == ('Durasi', f'{workdays} hari kerja')
 
 
 def test_area_plan_filters_area(client: FlaskClient, app: Flask) -> None:

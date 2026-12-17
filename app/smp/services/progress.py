@@ -20,6 +20,7 @@ from smp.models import (
     FacilityArea,
     Scope,
     ScopeWorkItem,
+    Team,
     WorkItemType,
 )
 from smp.services.engine import PERCENT_SCALE
@@ -45,6 +46,7 @@ class _Agg:
     weight: int = 0
     qty: dict[int, int] = field(default_factory=dict)
     dates: set[date] = field(default_factory=set)
+    team_qty: dict[int, dict[int, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,34 @@ class TypeColumn:
 
 
 @dataclass(frozen=True)
+class TeamPlan:
+    name: str
+    code: str
+    planned_qty: int
+
+
+@dataclass(frozen=True)
+class ItemPlan:
+    name: str
+    code: str
+    uom: str
+    target_qty: int
+    teams: list[TeamPlan]
+
+
+@dataclass(frozen=True)
+class ScopePlan:
+    name: str
+    items: list[ItemPlan]
+
+
+@dataclass(frozen=True)
+class AreaPlan:
+    name: str
+    scopes: list[ScopePlan]
+
+
+@dataclass(frozen=True)
 class PeriodRow:
     key: str
     label: str
@@ -69,6 +99,7 @@ class PeriodRow:
     active_days: int
     added_pct: float
     cumulative_pct: float
+    planned_areas: list[AreaPlan]
 
 
 @dataclass(frozen=True)
@@ -268,6 +299,42 @@ def _build_chart(
     )
 
 
+def _planned_areas(
+    team_qty: dict[int, dict[int, int]],
+    items: dict[int, ScopeWorkItem],
+    scopes: dict[int, Scope],
+    areas: dict[int, str],
+    types: dict[int, WorkItemType],
+    teams: dict[int, Team],
+) -> list[AreaPlan]:
+    grouped: dict[int, dict[int, list[ItemPlan]]] = {}
+    for item_id in sorted(team_qty, key=lambda i: (
+        scopes[items[i].scope_id].facility_area_id,
+        scopes[items[i].scope_id].sequence_order,
+        types[items[i].work_item_type_id].name.casefold(),
+        i,
+    )):
+        item = items[item_id]
+        scope = scopes[item.scope_id]
+        kind = types[item.work_item_type_id]
+        allocations = team_qty[item_id]
+        item_plans = grouped.setdefault(scope.facility_area_id, {}).setdefault(scope.id, [])
+        item_plans.append(ItemPlan(
+            name=kind.name,
+            code=kind.code,
+            uom=kind.default_uom,
+            target_qty=item.qty_target,
+            teams=[
+                TeamPlan(teams[t].name, teams[t].code, allocations[t])
+                for t in sorted(allocations, key=lambda t: (teams[t].name.casefold(), teams[t].code))
+            ],
+        ))
+    return [
+        AreaPlan(areas[area_id], [ScopePlan(scopes[i].name, plans) for i, plans in group.items()])
+        for area_id, group in grouped.items()
+    ]
+
+
 def progress_view(
     s: Session, *, area_id: int | None = None, granularity: str = "WEEKLY"
 ) -> ProgressView:
@@ -277,30 +344,37 @@ def progress_view(
     if area_name is None:
         area_id = None
 
-    scope_area = {scope.id: scope.facility_area_id for scope in s.scalars(select(Scope))}
-    items = list(s.scalars(select(ScopeWorkItem)))
-    if area_id is not None:
-        items = [item for item in items if scope_area.get(item.scope_id) == area_id]
-    item_ids = {item.id for item in items}
-    item_type = {item.id: item.work_item_type_id for item in items}
+    scopes = {scope.id: scope for scope in s.scalars(select(Scope))}
+    items = [
+        item for item in s.scalars(select(ScopeWorkItem))
+        if area_id is None or scopes[item.scope_id].facility_area_id == area_id
+    ]
+    items_by_id = {item.id: item for item in items}
+    area_names = {area.id: area.name for area in areas}
+    teams_by_id = {team.id: team for team in s.scalars(select(Team))}
     initial = sum(item.installed_weight_percentage for item in items)
     target = sum(item.weight_percentage for item in items)
 
+    types_by_id = {kind.id: kind for kind in s.scalars(select(WorkItemType))}
     types = sorted(
-        (TypeColumn(id=t.id, name=t.name, uom=t.default_uom) for t in s.scalars(select(WorkItemType))),
+        (TypeColumn(id=t.id, name=t.name, uom=t.default_uom) for t in types_by_id.values()),
         key=lambda t: t.name.lower(),
     )
 
     agg: dict[str, _Agg] = {}
     for bucket in s.scalars(select(DailyPlanBucket).order_by(DailyPlanBucket.plan_date)):
-        if bucket.scope_work_item_id not in item_ids:
+        item = items_by_id.get(bucket.scope_work_item_id)
+        if item is None:
             continue
         row = agg.setdefault(_period_key(bucket.plan_date, granularity), _Agg())
         row.weight += bucket.planned_weight_percentage
-        type_id = item_type.get(bucket.scope_work_item_id)
-        if type_id is not None:
-            row.qty[type_id] = row.qty.get(type_id, 0) + bucket.planned_qty
+        type_id = item.work_item_type_id
+        row.qty[type_id] = row.qty.get(type_id, 0) + bucket.planned_qty
         row.dates.add(bucket.plan_date)
+        # Bucket lama berkuantitas nol tetap masuk ringkasan, tetapi bukan alokasi tim.
+        if bucket.planned_qty > 0:
+            team_qty = row.team_qty.setdefault(item.id, {})
+            team_qty[bucket.team_id] = team_qty.get(bucket.team_id, 0) + bucket.planned_qty
 
     cap = max(target, initial)
     cumulative = initial
@@ -326,6 +400,9 @@ def progress_view(
                 active_days=len(row.dates),
                 added_pct=round(row.weight / PERCENT_SCALE, 2),
                 cumulative_pct=round(cumulative / PERCENT_SCALE, 2),
+                planned_areas=_planned_areas(
+                    row.team_qty, items_by_id, scopes, area_names, types_by_id, teams_by_id
+                ),
             )
         )
         chart_values.append(cumulative / PERCENT_SCALE)

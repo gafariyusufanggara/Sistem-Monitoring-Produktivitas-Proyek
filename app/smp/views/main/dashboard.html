@@ -61,8 +61,8 @@
         <div class="kpi-body">
           {% if view.start and view.end %}
           <div class="kpi-value">{{ view.duration_days }} <span class="kpi-unit">hari kalender</span></div>
-          <div class="kpi-sub">{{ view.weeks }} minggu &middot; {{ view.months }} bulan</div>
-          <div class="kpi-sub">{{ view.workdays }} hari kerja &middot; Minggu &amp; libur tidak dihitung</div>
+          <div class="kpi-sub">{{ view.weeks }} minggu, {{ view.months }} bulan</div>
+          <div class="kpi-sub">{{ view.workdays }} hari kerja, Minggu &amp; libur tidak dihitung</div>
           {% else %}
           <div class="kpi-value">&mdash; <span class="kpi-unit">hari</span></div>
           <div class="kpi-sub">Belum ada pekerjaan terjadwal</div>
@@ -103,11 +103,11 @@
             <div><dt>Estimasi selesai</dt><dd>{{ area.end|tgl if area.end else 'Belum dijadwalkan' }}</dd></div>
           </dl>
           <div class="dash-scope-order">
-            <p>Urutan cakupan</p>
+            <p>Cakupan pekerjaan</p>
             {% if area.scopes %}
             <ol role="list">
               {% for scope in area.scopes %}
-              <li><span class="dash-scope-step" aria-hidden="true">{{ scope.sequence }}</span><span>{{ scope.name }}</span></li>
+              <li><span class="dash-scope-step" aria-hidden="true">{{ loop.index }}</span><span>{{ scope.name }}</span></li>
               {% endfor %}
             </ol>
             {% else %}

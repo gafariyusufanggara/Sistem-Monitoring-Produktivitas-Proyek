@@ -134,7 +134,7 @@ erDiagram
 
 ### facility_areas
 
-- **Purpose:** Area Fasilitas (PRD §7.3). Rantai estafet terpisah per area.
+- **Purpose:** Area Fasilitas (PRD §7.3). Penjadwalan item dihitung terpisah per area.
 - Columns:
 
 | Column | Type | Null | Default | Constraint | Meaning | PII |
@@ -150,20 +150,20 @@ erDiagram
 
 ### scopes
 
-- **Purpose:** Cakupan dalam satu area dengan nomor urut estafet (PRD §7.3).
+- **Purpose:** Cakupan dalam satu area (PRD §7.3). Tidak ada nomor urut manual dari Admin.
 - Columns:
 
 | Column | Type | Null | Default | Constraint | Meaning | PII |
 | --- | --- | --- | --- | --- | --- | --- |
 | id | INTEGER | no | auto | PK | Identitas baris | no |
 | facility_area_id | INTEGER | no | | FK -> facility_areas.id, cascade | Area induk | no |
-| sequence_order | INTEGER | no | | CHECK >= 1; unique (facility_area_id, sequence_order) | Nomor urut estafet dalam area; selalu rapat 1..n | no |
+| sequence_order | INTEGER | no | | CHECK >= 1; unique (facility_area_id, sequence_order) | Nomor internal (urutan dibuat) untuk memenuhi unique; tidak dipakai menjadwalkan dan tidak tampil sebagai "urutan" | no |
 | code | TEXT | no | | unique | Kode sistem berurutan (`SC-01`) | no |
 | name | TEXT | no | | | Nama cakupan | no |
 | created_at | TEXT | no | now | | Waktu dibuat (UTC) | no |
 | updated_at | TEXT | no | now | | Waktu terakhir diubah (UTC) | no |
 
-- **Diubah oleh:** Admin (nama, nomor urut); Sistem (code, penomeran ulang).
+- **Diubah oleh:** Admin (nama); Sistem (code, nomor internal).
 
 ### work_item_types
 
@@ -173,8 +173,8 @@ erDiagram
 | Column | Type | Null | Default | Constraint | Meaning | PII |
 | --- | --- | --- | --- | --- | --- | --- |
 | id | INTEGER | no | auto | PK | Identitas baris | no |
-| code | TEXT | no | | unique | Kode sistem berurutan (`WT-01`) | no |
-| name | TEXT | no | | unique | Nama jenis pekerjaan; tunggal (keputusan pemilik produk 2026-12-03) | no |
+| code | TEXT | no | | unique | Kode diisi pengguna, unik tanpa membedakan kapitalisasi | no |
+| name | TEXT | no | | | Nama jenis pekerjaan; boleh sama jika kode berbeda | no |
 | default_uom | TEXT | no | | | Satuan (contoh: Unit, Joint, Meter) | no |
 | created_at | TEXT | no | now | | Waktu dibuat (UTC) | no |
 | updated_at | TEXT | no | now | | Waktu terakhir diubah (UTC) | no |
@@ -194,6 +194,7 @@ erDiagram
 | headcount | INTEGER | no | | CHECK >= 1 | Jumlah orang dalam tim; dipakai untuk histogram personil | no |
 | primary_work_item_type_id | INTEGER | yes | | FK -> work_item_types.id, set null | Tugas Utama; informasional saja, bukan pembatas penugasan | no |
 | status | TEXT | no | 'ACTIVE' | CHECK in (ACTIVE, INACTIVE) | `INACTIVE` = tidak muncul di pilihan alokasi (§5) | no |
+| work_days | TEXT(7) | no | '1111110' | pola '0'/'1', minimal satu '1' | Hari kerja tim, indeks 0 = Senin sampai 6 = Minggu; dipakai mesin untuk durasi item. Minggu tetap libur proyek | no |
 | created_at | TEXT | no | now | | Waktu dibuat (UTC) | no |
 | updated_at | TEXT | no | now | | Waktu terakhir diubah (UTC) | no |
 
@@ -208,12 +209,12 @@ erDiagram
 | --- | --- | --- | --- | --- | --- | --- |
 | id | INTEGER | no | auto | PK | Identitas baris | no |
 | scope_id | INTEGER | no | | FK -> scopes.id, cascade | Cakupan induk | no |
-| work_item_type_id | INTEGER | no | | FK -> work_item_types.id, restrict; unique (scope_id, work_item_type_id) | Jenis item; paling banyak satu item per jenis per cakupan (syarat estafet PRD §8.3) | no |
+| work_item_type_id | INTEGER | no | | FK -> work_item_types.id, restrict; unique (scope_id, work_item_type_id) | Jenis item; paling banyak satu item per jenis per cakupan | no |
 | qty_target | INTEGER (skala 10^-3) | no | | CHECK > 0 | Volume total item | no |
-| installed_to_date | INTEGER (skala 10^-3) | no | 0 | CHECK >= 0 dan <= qty_target | Volume terpasang sebelum cut-off | no |
-| daily_plan_per_team | INTEGER (skala 10^-3) | no | | CHECK > 0 | Rencana Produksi: output per 1 tim per hari | no |
-| planned_start_date | TEXT (date) | no | | | Tanggal mulai: manual (urutan ke-1) atau otomatis dari estafet; bila kosong saat disimpan sistem mengisi `default_start_date`; item bermasalah tetap menyimpan nilai ini tetapi tidak dijadwalkan (§5) | no |
-| is_start_date_overridden | INTEGER (0/1) | no | 0 | CHECK in (0,1) | `1` = Admin mengganti tanggal mulai otomatis; memutus rantai estafet untuk item ini | no |
+| installed_to_date | INTEGER (skala 10^-3) | no | 0 | CHECK >= 0 dan <= qty_target | Volume terpasang saat cut-off (opening). Realisasi harian di `daily_progress` ditambahkan mesin di atas nilai ini | no |
+| daily_plan_per_team | INTEGER (skala 10^-3) | no | | CHECK > 0 | Fallback internal produksi per tim; UI mengisi nilai tiap tim di `work_item_team_assignments.daily_plan` | no |
+| planned_start_date | TEXT (date) | no | | | Tanggal mulai item (dasar jadwal). Bila form kosong sistem memakai `project_settings.default_start_date`; item bermasalah tetap menyimpan nilai ini tetapi tidak dijadwalkan (§5) | no |
+| is_start_date_overridden | INTEGER (0/1) | no | 0 | CHECK in (0,1) | Warisan skema; tidak lagi dipakai mesin karena setiap item memakai `planned_start_date` | no |
 | created_at | TEXT | no | now | | Waktu dibuat (UTC) | no |
 | updated_at | TEXT | no | now | | Waktu terakhir diubah (UTC) | no |
 
@@ -221,17 +222,23 @@ erDiagram
 
 | Column | Type | Null | Default | Constraint | Meaning | PII |
 | --- | --- | --- | --- | --- | --- | --- |
-| remaining_qty | INTEGER (skala 10^-3) | no | | CHECK >= 0 | `qty_target - installed_to_date` | no |
-| duration_full_workdays | INTEGER | no | | CHECK >= 0 | `ceil(qty_target / (jumlah tim x rencana produksi))`; 0 bila tanpa tim | no |
+| remaining_qty | INTEGER (skala 10^-3) | no | | CHECK >= 0 | `qty_target - (installed_to_date + Σ daily_progress.qty)` | no |
+| duration_full_workdays | INTEGER | no | | CHECK >= 0 | `ceil(qty_target / Σ rencana produksi tim)`; 0 bila tanpa tim | no |
 | duration_workdays | INTEGER | no | | CHECK >= 0 | Durasi sisa: `ceil(remaining_qty / kapasitas harian)`; 0 bila `remaining_qty = 0` | no |
-| effort_mh | INTEGER | no | | CHECK >= 0 | Internal: `jumlah tim x duration_full_workdays x 8`; dasar bobot | no |
+| effort_mh | INTEGER | no | | CHECK >= 0 | Internal: Σ tim-hari x 8. Kalender tim seragam = `jumlah tim x duration_full_workdays x 8`; kalender berbeda dihitung dengan simulasi per tim | no |
 | installed_effort_mh | INTEGER | no | | CHECK >= 0 | Internal: `jumlah tim x (duration_full_workdays - duration_workdays) x 8`; titik awal Kurva-S | no |
 | weight_percentage | INTEGER (persen x 10^6) | no | | | Cache tampilan: `effort_mh / total effort` | no |
 | installed_weight_percentage | INTEGER (persen x 10^6) | no | | | Cache tampilan: `installed_effort_mh / total effort` | no |
+| estimated_start_date | TEXT (date) | yes | | | Tanggal mulai hasil jadwal (tanggal item, digeser ketergantungan bila ada); `NULL` bila item bermasalah (§5) | no |
 | estimated_end_date | TEXT (date) | yes | | | Tanggal selesai sisa pekerjaan; `NULL` bila item bermasalah (§5) | no |
+| baseline_start_date | TEXT (date) | yes | | | Snapshot tanggal mulai saat Admin menyimpan baseline (tombol di Timeline) | no |
+| baseline_end_date | TEXT (date) | yes | | | Snapshot tanggal selesai saat baseline disimpan; dipakai menghitung deviasi | no |
+| total_float_days | INTEGER | yes | | CHECK >= 0 (bila tidak NULL) | Total float hari kerja dari backward pass CPM; `NULL` untuk item tanpa ketergantungan eksplisit | no |
+| is_critical | INTEGER (0/1) | no | 0 | | `1` = item di jalur kritis (float 0) pada graf ketergantungan eksplisit | no |
 
 - **Diubah oleh:** Admin (masukan); Mesin (hasil).
 - **Aturan jumlah tim:** "jumlah tim" = banyaknya tim **aktif** yang dialokasikan pada item itu (dihitung mesin dari `work_item_team_assignments` + `teams.status`), bukan `headcount`.
+- **Kapasitas harian:** Σ produksi efektif tiap tim; efektif = `work_item_team_assignments.daily_plan` bila terisi, selain itu `scope_work_items.daily_plan_per_team`.
 
 ### work_item_team_assignments
 
@@ -243,6 +250,7 @@ erDiagram
 | id | INTEGER | no | auto | PK | Identitas baris | no |
 | scope_work_item_id | INTEGER | no | | FK -> scope_work_items.id, cascade | Item | no |
 | team_id | INTEGER | no | | FK -> teams.id, restrict; unique (scope_work_item_id, team_id) | Tim yang dialokasikan | no |
+| daily_plan | INTEGER (skala 10^-3) | yes | NULL | CHECK `daily_plan > 0` (bila tidak NULL) | Produksi harian tim ini; UI mengisi untuk setiap tim terpilih. `NULL` = ikut fallback `scope_work_items.daily_plan_per_team` | no |
 
 - **Diubah oleh:** Admin.
 
@@ -279,6 +287,30 @@ erDiagram
 | updated_at | TEXT | no | now | | Waktu terakhir diubah (UTC) | no |
 
 - **Diubah oleh:** Admin.
+### daily_progress
+- **Purpose:** realisasi harian per item per tim (P2). Satu baris = satu tim mengerjakan satu item pada satu tanggal.
+- Columns:
+| Column | Type | Null | Default | Constraint | Meaning | PII |
+| --- | --- | --- | --- | --- | --- | --- |
+| id | INTEGER | no | auto | PK | Identitas baris | no |
+| scope_work_item_id | INTEGER | no | | FK -> scope_work_items.id, cascade; unique (item, tim, tanggal) | Item yang dikerjakan | no |
+| team_id | INTEGER | no | | FK -> teams.id, restrict | Tim yang melapor; harus dialokasikan ke item itu | no |
+| progress_date | TEXT (date) | no | | | Tanggal realisasi | no |
+| qty | INTEGER (skala 10^-3) | no | | CHECK > 0 | Volume terpasang hari itu | no |
+| note | TEXT | yes | | | Catatan singkat | no |
+| created_at | TEXT | no | now | | Waktu dibuat (UTC) | no |
+- **Diubah oleh:** Admin (input Progres Harian); Mesin membacanya saat hitung ulang.
+### item_dependencies
+- **Purpose:** ketergantungan eksplisit antar item (P3); item tanpa ketergantungan memakai tanggal mulainya sendiri.
+- Columns:
+| Column | Type | Null | Default | Constraint | Meaning | PII |
+| --- | --- | --- | --- | --- | --- | --- |
+| id | INTEGER | no | auto | PK | Identitas baris | no |
+| predecessor_id | INTEGER | no | | FK -> scope_work_items.id, cascade; unique (predecessor, successor) | Item pendahulu | no |
+| successor_id | INTEGER | no | | FK -> scope_work_items.id, cascade | Item penerus | no |
+| dep_type | TEXT | no | 'FS' | CHECK in (FS, SS, FF, SF) | Tipe ketergantungan | no |
+| lag_days | INTEGER | no | 0 | CHECK >= 0 | Tenggang dalam hari kerja | no |
+- **Aturan:** kedua item harus dalam satu area fasilitas; siklus ditolak (validasi + `EngineError`); item penerus tanpa pendahulu terjadwal tidak dijadwalkan.
 
 ## 5. Enums & lookup values
 
@@ -289,7 +321,7 @@ erDiagram
 | `roles.name` | `ADMIN` | Akses penuh (satu-satunya peran Fase 1) | Sistem |
 | `users.is_active` | `1` / `0` | Dapat login / ditolak saat login | Sistem (Fase 2: Admin) |
 | `project_settings.is_baseline_locked` | `0` / `1` | Draft: perubahan dihitung ulang otomatis / Terkunci: semua perubahan struktur ditolak | Admin |
-| `scope_work_items.is_start_date_overridden` | `0` / `1` | Tanggal mulai otomatis dari estafet / tanggal mulai ditetapkan Admin | Admin |
+| `scope_work_items.is_start_date_overridden` | `0` / `1` | Warisan skema; tidak memengaruhi jadwal | — |
 
 - **Turunan tanpa kolom** (dihitung saat baca atau saat hitung ulang, tidak disimpan):
   - Status item "Selesai (Pre-System)" = `remaining_qty = 0`.
@@ -297,7 +329,7 @@ erDiagram
   - Item bermasalah (D10) = `remaining_qty > 0` dan tidak ada tim aktif yang dialokasikan.
   - Total effort proyek = Σ `effort_mh`; bobot tampilan = `effort_mh / total effort` (dibulatkan saat tampil).
   - Bila total effort = 0 (belum ada item): semua bobot 0,00% (PRD §8.1).
-  - Item bermasalah: tanpa bucket, `estimated_end_date = NULL`, dan tidak menggeser rantai estafet (PRD D10).
+  - Item bermasalah: tanpa bucket dan `estimated_end_date = NULL` (PRD D10).
   - Bobot periode % dan kumulatif % (PRD §8.1), idle time, overlap, dan histogram personil (PRD §9) dihitung dari tabel hasil saat halaman dibaca; tidak disimpan.
 
 ## 6. Relationships & referential actions
@@ -326,13 +358,13 @@ erDiagram
 | permissions | unique | code | Kode hak akses tunggal |
 | role_permissions | unique | (role_id, permission_id) | Tidak ada pasangan ganda |
 | facility_areas | unique | code | Kode sistem tunggal |
-| scopes | unique | (facility_area_id, sequence_order) | Nomor urut tunggal per area (PRD §7.3) |
+| scopes | unique | (facility_area_id, sequence_order) | Nomor internal tunggal per area |
 | scopes | unique | code | Kode sistem tunggal |
 | work_item_types | unique | code | Kode sistem tunggal |
 | work_item_types | unique | name | Nama jenis pekerjaan tunggal (keputusan pemilik produk 2026-12-03) |
 | teams | unique (case-insensitive) | code | Kode Tim unik (PRD §7.1) |
 | teams | CHECK `headcount >= 1` | headcount | Jumlah orang positif |
-| scope_work_items | unique | (scope_id, work_item_type_id) | Satu item per jenis per cakupan; syarat estafet |
+| scope_work_items | unique | (scope_id, work_item_type_id) | Satu item per jenis per cakupan |
 | scope_work_items | CHECK `qty_target > 0` | qty_target | PRD §7.4 |
 | scope_work_items | CHECK `installed_to_date >= 0 AND installed_to_date <= qty_target` | installed_to_date | PRD §7.4 |
 | scope_work_items | CHECK `daily_plan_per_team > 0` | daily_plan_per_team | PRD §7.4 |
@@ -371,8 +403,8 @@ erDiagram
 | users | §3, §5.1, AC12 | dibuat setup awal |
 | roles, permissions, role_permissions | §5.2, T6 | RBAC Fase 2 |
 | project_settings | §8.3, D2, D5 | lock global, tanggal mulai |
-| facility_areas | §7.3, AC4 | estafet terpisah per area |
-| scopes | §7.3, AC4 | nomor urut estafet |
+| facility_areas | §7.3 | jadwal dihitung terpisah per area |
+| scopes | §7.3 | kode & nama; urutan dari tanggal |
 | work_item_types | §7.1, AC10 | tanpa effort |
 | teams | §7.1, AC10, §9.3 | `headcount` untuk histogram |
 | scope_work_items | §7.4, §8.1, §8.2, AC1–AC5, D6, D13 | masukan + hasil |

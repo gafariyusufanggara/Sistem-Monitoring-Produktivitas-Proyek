@@ -73,7 +73,7 @@ function filterRows(containerId, emptyId, predicate, counterId, total, unit) {
   const empty = document.getElementById(emptyId);
   if (empty) empty.hidden = !(rows.length > 0 && visible === 0);
   const counter = document.getElementById(counterId);
-  if (counter) counter.textContent = `${visible} dari ${total} ${unit}`;
+  if (counter) counter.textContent = visible === total ? `${total} ${unit}` : `${visible} dari ${total} ${unit}`;
 }
 
 const teamSearch = document.getElementById('teamSearch');
@@ -109,7 +109,7 @@ function applyTypeFilter() {
       (!query || card.dataset.search.includes(query)),
     'typeCount',
     catalog.typeCount,
-    'jenis item',
+    'jenis item pekerjaan',
   );
 }
 
@@ -117,39 +117,6 @@ if (teamSearch) teamSearch.addEventListener('input', applyTeamFilter);
 if (teamStatus) teamStatus.addEventListener('change', applyTeamFilter);
 if (typeSearch) typeSearch.addEventListener('input', applyTypeFilter);
 if (typeStatus) typeStatus.addEventListener('change', applyTypeFilter);
-
-function closeMenus(except) {
-  document.querySelectorAll('.kebab-menu').forEach((menu) => {
-    if (menu === except) return;
-    menu.hidden = true;
-    menu.closest('.kebab-wrap')?.querySelector('.kebab')?.setAttribute('aria-expanded', 'false');
-  });
-}
-
-document.querySelectorAll('.kebab').forEach((button) => {
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
-    const wrap = button.closest('.kebab-wrap');
-    const menu = wrap?.querySelector('.kebab-menu');
-    if (!menu) return;
-    const willOpen = menu.hidden;
-    closeMenus(menu);
-    menu.hidden = !willOpen;
-    button.setAttribute('aria-expanded', String(willOpen));
-    if (willOpen) menu.querySelector('.kebab-item')?.focus();
-  });
-});
-
-document.addEventListener('click', () => closeMenus());
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  const menu = event.target.closest('.kebab-menu');
-  if (!menu || menu.hidden) return;
-  menu.hidden = true;
-  const trigger = menu.closest('.kebab-wrap')?.querySelector('.kebab');
-  trigger?.setAttribute('aria-expanded', 'false');
-  trigger?.focus();
-});
 
 function replaceId(base, id) {
   return base.replace(/\/0(\/|$)/, `/${id}$1`);
@@ -165,6 +132,9 @@ function resetTeamModal() {
   const form = document.getElementById('teamForm');
   form.action = catalog.teamCreateUrl;
   form.reset();
+  form.querySelectorAll('input[name="work_day"]').forEach((box) => {
+    box.checked = box.value !== '6';
+  });
   form.querySelectorAll('.field-error').forEach((node) => {
     node.hidden = true;
     node.textContent = '';
@@ -174,7 +144,7 @@ function resetTeamModal() {
 
 function resetTypeModal() {
   if (!catalog || !typeModal) return;
-  typeModal.querySelector('#typeTitle').textContent = 'Tambah Jenis Item';
+  typeModal.querySelector('#typeTitle').textContent = 'Tambah Jenis Item Pekerjaan';
   const form = document.getElementById('typeForm');
   form.action = catalog.typeCreateUrl;
   form.reset();
@@ -190,8 +160,7 @@ document.querySelectorAll('[data-edit-team]').forEach((button) => {
     if (!catalog || !teamModal) return;
     const team = catalog.teams.find((row) => row.id === Number(button.dataset.editTeam));
     if (!team) return;
-    closeMenus();
-    teamModal.querySelector('#teamTitle').textContent = 'Edit Tim';
+      teamModal.querySelector('#teamTitle').textContent = 'Edit Tim';
     const form = document.getElementById('teamForm');
     form.action = replaceId(catalog.teamUpdateBase, team.id);
     form.querySelector('#teamName').value = team.name;
@@ -199,6 +168,10 @@ document.querySelectorAll('[data-edit-team]').forEach((button) => {
     form.querySelector('#teamHeadcount').value = team.headcount;
     form.querySelector('#teamPrimaryType').value = team.primaryTypeId ?? '';
     form.querySelector('#teamStatusInput').value = team.status;
+    const mask = team.workDays || '1111110';
+    form.querySelectorAll('input[name="work_day"]').forEach((box) => {
+      box.checked = mask[Number(box.value)] === '1';
+    });
     form.querySelectorAll('.field-error').forEach((node) => {
       node.hidden = true;
       node.textContent = '';
@@ -213,10 +186,10 @@ document.querySelectorAll('[data-edit-type]').forEach((button) => {
     if (!catalog || !typeModal) return;
     const item = catalog.types.find((row) => row.id === Number(button.dataset.editType));
     if (!item) return;
-    closeMenus();
-    typeModal.querySelector('#typeTitle').textContent = 'Edit Jenis Item';
+      typeModal.querySelector('#typeTitle').textContent = 'Edit Jenis Item Pekerjaan';
     const form = document.getElementById('typeForm');
     form.action = replaceId(catalog.typeUpdateBase, item.id);
+    form.querySelector('#typeCode').value = item.code;
     form.querySelector('#typeName').value = item.name;
     form.querySelector('#typeUom').value = item.uom;
     form.querySelectorAll('.field-error').forEach((node) => {
@@ -233,9 +206,8 @@ document.querySelectorAll('[data-delete-team]').forEach((button) => {
     if (!catalog || !deleteModal) return;
     const team = catalog.teams.find((row) => row.id === Number(button.dataset.deleteTeam));
     if (!team) return;
-    closeMenus();
-    deleteModal.querySelector('#deleteTitle').textContent = 'Hapus tim';
-    deleteModal.querySelector('#deleteBody').textContent = `Tim "${team.name}" akan dihapus dari katalog.`;
+    deleteModal.querySelector('#deleteTitle').textContent = 'Hapus Tim';
+    deleteModal.querySelector('#deleteBody').textContent = team.name;
     document.getElementById('deleteForm').action = replaceId(catalog.teamDeleteBase, team.id);
     openDialog(deleteModal);
   });
@@ -246,9 +218,8 @@ document.querySelectorAll('[data-delete-type]').forEach((button) => {
     if (!catalog || !deleteModal) return;
     const item = catalog.types.find((row) => row.id === Number(button.dataset.deleteType));
     if (!item) return;
-    closeMenus();
-    deleteModal.querySelector('#deleteTitle').textContent = 'Hapus jenis item';
-    deleteModal.querySelector('#deleteBody').textContent = `Jenis item "${item.name}" akan dihapus dari katalog.`;
+    deleteModal.querySelector('#deleteTitle').textContent = 'Hapus Jenis Item Pekerjaan';
+    deleteModal.querySelector('#deleteBody').textContent = `${item.name} (${item.code})`;
     document.getElementById('deleteForm').action = replaceId(catalog.typeDeleteBase, item.id);
     openDialog(deleteModal);
   });

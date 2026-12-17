@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from smp.models import ProjectCalendarException, ProjectSettings
@@ -146,6 +147,7 @@ def _days_in_month(year: int, month: int) -> int:
 
 def calendar_months(s: Session, year: int) -> list[CalendarMonth]:
     exceptions = _year_exceptions(s, year)
+    day_types = {day: row.day_type for day, row in exceptions.items()}
     months: list[CalendarMonth] = []
     for month in range(1, 13):
         first = date(year, month, 1)
@@ -162,20 +164,20 @@ def calendar_months(s: Session, year: int) -> list[CalendarMonth]:
                 and exception is not None
                 and exception.day_type == INACTIVE_SATURDAY
             )
-            if not holiday and not saturday_off and current.weekday() != 6:
+            if is_working_day(current, day_types):
                 work_days += 1
             if holiday:
                 status = "holiday"
-                mark = "N"
+                mark = "L"
                 action = "holiday"
-                label = f"{_format_date(current)}, Libur nasional"
+                label = f"{_format_date(current)}, Hari libur"
                 if description:
                     label = f"{label}, {description}"
                 holidays.append(
                     HolidayRow(
                         iso=current.isoformat(),
                         label=f"{current.day} {MONTH_NAMES[month - 1]}",
-                        description=description or "Libur nasional",
+                        description=description or "Hari libur",
                     )
                 )
             elif current.weekday() == 6:
@@ -243,18 +245,21 @@ def save_holiday(
     s: Session, *, original: str | None, day: str, description: str
 ) -> date:
     _require_unlocked(s)
-    target = _parse_date(day)
     description = " ".join(description.split())
     errors: dict[str, str] = {}
+    if not description:
+        errors["description"] = "Masukkan nama hari libur."
+    elif len(description) > 120:
+        errors["description"] = "Nama hari libur maksimal 120 karakter."
+    try:
+        target = _parse_date(day)
+    except CalendarValidationError as exc:
+        raise CalendarValidationError({**exc.errors, **errors}) from exc
     first, last = calendar_year_range()
     if not first <= target.year <= last:
         errors["date"] = f"Pilih tanggal antara tahun {first} dan {last}."
     elif target.weekday() == 6:
         errors["date"] = "Minggu sudah libur. Pilih tanggal lain."
-    if not description:
-        errors["description"] = "Masukkan nama hari libur."
-    elif len(description) > 120:
-        errors["description"] = "Nama hari libur maksimal 120 karakter."
     if not errors:
         original_date = _parse_date(original) if original else None
         existing = s.scalar(
@@ -280,6 +285,10 @@ def save_holiday(
     )
     if original_date and (row is None or row.day_type != NATIONAL_HOLIDAY):
         raise LookupError("hari libur tidak ditemukan")
+    if row is not None and original_date == target:
+        row.description = description
+        s.commit()
+        return target
     if row is None:
         row = ProjectCalendarException()
         s.add(row)
@@ -309,7 +318,7 @@ def delete_holiday(s: Session, day: str) -> None:
     s.commit()
 
 
-def toggle_saturday(s: Session, day: str) -> bool:
+def toggle_saturday(s: Session, day: str, *, off: bool | None = None) -> bool:
     _require_unlocked(s)
     target = _parse_date(day)
     first, last = calendar_year_range()
@@ -321,29 +330,45 @@ def toggle_saturday(s: Session, day: str) -> bool:
         raise CalendarValidationError(
             {"date": "Hanya hari Sabtu yang dapat diubah."}
         )
-    row = s.scalar(
-        select(ProjectCalendarException).where(
-            ProjectCalendarException.calendar_date == target
-        )
+    query = select(ProjectCalendarException).where(
+        ProjectCalendarException.calendar_date == target
     )
+    row = s.scalar(query)
+    if row is not None and row.day_type == NATIONAL_HOLIDAY:
+        raise CalendarValidationError(
+            {"date": "Tanggal ini sudah ditandai sebagai hari libur."}
+        )
+    # POST lama tidak mengirim status tujuan; UI baru menetapkannya secara eksplisit.
+    if off is None:
+        off = row is None
+    if off == (row is not None):
+        return off
     if row is not None:
-        if row.day_type == NATIONAL_HOLIDAY:
-            raise CalendarValidationError(
-                {"date": "Tanggal ini sudah ditandai libur nasional."}
-            )
         s.delete(row)
         s.flush()
-        _recalculate(s)
-        s.commit()
-        return False
-    s.add(
-        ProjectCalendarException(
-            calendar_date=target,
-            day_type=INACTIVE_SATURDAY,
-            description="Sabtu diliburkan",
+    else:
+        s.add(
+            ProjectCalendarException(
+                calendar_date=target,
+                day_type=INACTIVE_SATURDAY,
+                description="Sabtu diliburkan",
+            )
         )
-    )
-    s.flush()
+        try:
+            s.flush()
+        except IntegrityError:
+            # Tab lain dapat menyimpan pengecualian untuk tanggal yang sama.
+            s.rollback()
+            winner = s.scalar(query)
+            if winner is None:
+                raise
+            if winner.day_type == NATIONAL_HOLIDAY:
+                raise CalendarValidationError(
+                    {"date": "Tanggal ini sudah ditandai sebagai hari libur."}
+                ) from None
+            if winner.day_type != INACTIVE_SATURDAY:
+                raise
+            return True
     _recalculate(s)
     s.commit()
-    return True
+    return off

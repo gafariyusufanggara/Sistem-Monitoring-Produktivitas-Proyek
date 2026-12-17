@@ -10,10 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from smp.models import FacilityArea, Scope, ScopeWorkItem, Team, WorkItemType
+from smp.models import (
+    DailyPlanBucket,
+    FacilityArea,
+    Scope,
+    ScopeWorkItem,
+    Team,
+    WorkItemType,
+)
 from smp.services.engine import PERCENT_SCALE
 from smp.services.planning import _assignments, _bucket_dates, format_scaled, pct
 
@@ -57,6 +64,7 @@ class ScopePlan:
     start: date | None
     end: date | None
     team_count: int
+    workdays: int
 
 
 @dataclass(frozen=True)
@@ -110,6 +118,15 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
         items_by_scope.setdefault(item.scope_id, []).append(item)
 
     bucket_dates = _bucket_dates(s)
+    bucket = DailyPlanBucket
+    workdays_by_scope = dict(
+        s.execute(
+            select(ScopeWorkItem.scope_id, func.count(func.distinct(bucket.plan_date)))
+            .join(bucket, bucket.scope_work_item_id == ScopeWorkItem.id)
+            .where(bucket.planned_qty > 0)
+            .group_by(ScopeWorkItem.scope_id)
+        ).all()
+    )
     assigned = _assignments(s)
     teams = {team.id: team for team in s.scalars(select(Team))}
     types = {work_type.id: work_type for work_type in s.scalars(select(WorkItemType))}
@@ -132,13 +149,14 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
         area_teams: set[int] = set()
         starts: list[date] = []
         ends: list[date] = []
+        data_start = len(scope_data)
         for scope in scopes_by_area.get(area.id, []):
             items = items_by_scope.get(scope.id, [])
             weight = sum(item.weight_percentage for item in items)
             scope_team_ids = {
                 tid
                 for item in items
-                for tid in assigned.get(item.id, [])
+                for tid, _rate in assigned.get(item.id, [])
                 if tid in teams
             }
             spans = [item_span(item) for item in items]
@@ -146,6 +164,7 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
             scope_ends = [end for _, end in spans if end is not None]
             start = min(scope_starts) if scope_starts else None
             end = max(scope_ends) if scope_ends else None
+            workdays = workdays_by_scope.get(scope.id, 0)
             scope_plans.append(
                 ScopePlan(
                     id=scope.id,
@@ -157,6 +176,7 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
                     start=start,
                     end=end,
                     team_count=len(scope_team_ids),
+                    workdays=workdays,
                 )
             )
             scope_data.append(
@@ -166,7 +186,7 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
                     "area": area.name,
                     "code": scope.code,
                     "name": scope.name,
-                    "sequence": scope.sequence_order,
+                    "workdays": workdays,
                     "weight": pct(weight),
                     "period": f"{_fmt_day(start)} – {_fmt_day(end)}" if start and end else "-",
                     "items": [
@@ -186,7 +206,7 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
                             "remaining": format_scaled(item.remaining_qty),
                             "teams": [
                                 teams[tid].name
-                                for tid in assigned.get(item.id, [])
+                                for tid, _rate in assigned.get(item.id, [])
                                 if tid in teams
                             ],
                         }
@@ -199,6 +219,13 @@ def area_plan_view(s: Session, *, area_id: int | None = None) -> AreaPlanView:
             area_teams |= scope_team_ids
             starts.extend(scope_starts)
             ends.extend(scope_ends)
+        # Urutan cakupan mengikuti tanggal mulai hasil jadwal.
+        paired = sorted(
+            zip(scope_plans, scope_data[data_start:]),
+            key=lambda pair: (pair[0].start or date.max, pair[0].code),
+        )
+        scope_plans = [plan for plan, _ in paired]
+        scope_data[data_start:] = [row for _, row in paired]
         drafts.append(
             (
                 AreaPlan(

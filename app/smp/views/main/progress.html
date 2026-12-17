@@ -59,7 +59,7 @@
       <div class="progress-section-head">
         <div>
           <h2 id="curveTitle" class="card-title">Kurva-S rencana {% if view.area_name %}<span class="badge badge-outline card-scope">{{ view.area_name }}</span>{% endif %}</h2>
-          <p class="card-sub">Klik titik kurva atau baris tabel untuk menyorot periode yang sama.</p>
+          <p class="card-sub">Klik titik pada kurva atau baris periode di tabel untuk menyorot periode yang sama.</p>
         </div>
         <ul class="chart-legend" aria-label="Keterangan kurva">
           <li><span class="chart-legend-line" aria-hidden="true"></span>Kumulatif bobot</li>
@@ -113,60 +113,84 @@
     <section class="card progress-matrix" aria-labelledby="matrixTitle">
       <div class="progress-section-head">
         <div>
-          <h2 id="matrixTitle" class="card-title">Output dan perolehan bobot</h2>
-          <p class="card-sub">Pilih periode untuk melihat kurva. Output ditampilkan per jenis dan satuan; buka rincian untuk melihat jenis lainnya, termasuk yang bernilai nol.</p>
+          <h2 id="matrixTitle" class="card-title">Bobot rencana per periode</h2>
+          <p class="card-sub">Buka periode, lalu pilih Area Fasilitas untuk melihat target item dan alokasi tim.</p>
         </div>
         <span class="badge badge-outline">{{ view.area_name or 'Semua item pekerjaan' }}</span>
       </div>
       <div class="table-wrap progress-table-wrap" tabindex="0" role="region" aria-labelledby="matrixTitle">
         <table id="matrixTable" class="grid">
-          <caption class="sr-only">Matriks output dan perolehan bobot per periode</caption>
-          <colgroup><col></colgroup>
-          <colgroup><col></colgroup>
-          <colgroup span="3"></colgroup>
+          <caption class="sr-only">Bobot rencana per periode</caption>
+          <colgroup><col class="matrix-period-col"><col><col></colgroup>
           <thead>
-            <tr class="matrix-group-row">
-              <th scope="col" rowspan="2">Periode</th>
-              <th scope="colgroup">Output pekerjaan</th>
-              <th scope="colgroup" colspan="3">Perolehan bobot</th>
-            </tr>
             <tr>
-              <th scope="col">Jenis item dan satuan</th>
-              <th scope="col" class="num">+ Durasi<span class="matrix-uom">hari</span></th>
-              <th scope="col" class="num">+ Bobot<span class="matrix-uom">%</span></th>
-              <th scope="col" class="num">Kumulatif<span class="matrix-uom">%</span></th>
+              <th scope="col">Periode</th>
+              <th scope="col" class="num">Bobot periode</th>
+              <th scope="col" class="num">Bobot kumulatif</th>
             </tr>
           </thead>
           <tbody class="mono-num">
             {% for period in view.periods %}
-            <tr data-key="{{ period.key }}" data-action="select-period">
-              <th scope="row" class="matrix-period"><button type="button" class="matrix-period-button" data-select-period>{{ period.label }}</button></th>
-              <td class="matrix-output" data-label="Output pekerjaan">
-                {% if view.types %}
-                {% set active_types = [] %}
-                {% for type in view.types %}{% if period.qty_by_type.get(type.id, 0) %}{% set _ = active_types.append(type) %}{% endif %}{% endfor %}
-                {% set preview_types = active_types[:2] %}
-                {% if preview_types %}
-                <ul class="matrix-output-list matrix-output-active">
-                  {% for type in preview_types %}<li><span>{{ type.name }}</span><strong>{{ period.qty_by_type.get(type.id, 0)|vol }} {{ type.uom }}</strong></li>{% endfor %}
-                </ul>
-                {% else %}<span class="card-sub">Tidak ada output pada periode ini.</span>{% endif %}
-                {% if preview_types|length < view.types|length %}
-                <details>
-                  <summary>Lihat {{ view.types|length - preview_types|length }} jenis lainnya<span class="sr-only"> untuk {{ period.label }}</span></summary>
-                  <ul class="matrix-output-list">
-                    {% for type in view.types %}{% if type not in preview_types %}<li><span>{{ type.name }}</span><strong>{{ period.qty_by_type.get(type.id, 0)|vol }} {{ type.uom }}</strong></li>{% endif %}{% endfor %}
-                  </ul>
-                </details>
+            <tr data-key="{{ period.key }}">
+              <th scope="row" class="matrix-period">
+                <span class="matrix-period-label">{{ period.label }}</span>
+                {% if period.planned_areas %}
+                <button type="button" class="matrix-plan-toggle" aria-expanded="false" aria-controls="progress-plan-{{ period.key }}" hidden>
+                  <svg class="icon matrix-disclosure-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                  <span>{{ period.label }}</span>
+                </button>
+                {% else %}
+                <button type="button" class="matrix-period-button" hidden>{{ period.label }}</button>
                 {% endif %}
-                {% else %}<span class="card-sub">Tidak ada jenis item.</span>{% endif %}
-              </td>
-              <td class="num matrix-mh" data-label="Durasi (hari)">{{ period.active_days }}</td>
-              <td class="num matrix-change" data-label="Bobot">+{{ period.added_pct|pct }}%</td>
-              <td class="num matrix-cum" data-label="Kumulatif">{{ period.cumulative_pct|pct }}%</td>
+              </th>
+              <td class="num matrix-change" data-label="Bobot periode">+{{ period.added_pct|pct }}%</td>
+              <td class="num matrix-cum" data-label="Bobot kumulatif">{{ period.cumulative_pct|pct }}%</td>
             </tr>
+            {% if period.planned_areas %}
+            <tr class="matrix-plan-row" id="progress-plan-{{ period.key }}">
+              <td colspan="3" class="matrix-plan-panel">
+                {% for area in period.planned_areas %}
+                <details class="matrix-plan-area">
+                  <summary>
+                    <svg class="icon matrix-disclosure-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                    <span><span class="matrix-plan-label">Area Fasilitas:</span> {{ area.name }}</span>
+                  </summary>
+                  <table class="grid matrix-plan-table" role="table">
+                    <caption class="sr-only">Rincian pekerjaan {{ area.name }}: {{ period.label }}</caption>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Item Pekerjaan</th>
+                        <th role="columnheader" scope="col" class="num">Target total item</th>
+                        <th role="columnheader" scope="col"><span class="matrix-plan-team-head"><span>Tim</span><span>Alokasi periode ini</span></span></th>
+                      </tr>
+                    </thead>
+                    {% for scope in area.scopes %}
+                    <tbody role="rowgroup">
+                      <tr class="matrix-plan-scope" role="row"><th role="rowheader" scope="rowgroup" colspan="3"><span class="matrix-plan-label">Cakupan:</span> {{ scope.name }}</th></tr>
+                      {% for item in scope.items %}
+                      <tr class="matrix-plan-item" role="row">
+                        <th role="rowheader" scope="row">{{ item.name }}<span class="matrix-plan-code">{{ item.code }}</span></th>
+                        <td role="cell" class="num matrix-plan-target"><span class="matrix-plan-mobile-label">Target total item</span>{{ item.target_qty|vol }} {{ item.uom }}</td>
+                        <td role="cell" class="matrix-plan-allocations">
+                          <span class="matrix-plan-mobile-label">Alokasi tim periode ini</span>
+                          <ul class="matrix-plan-teams">
+                            {% for team in item.teams %}
+                            <li><span>{{ team.name }}</span><strong>{{ team.planned_qty|vol }} {{ item.uom }}</strong></li>
+                            {% endfor %}
+                          </ul>
+                        </td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                    {% endfor %}
+                  </table>
+                </details>
+                {% endfor %}
+              </td>
+            </tr>
+            {% endif %}
             {% else %}
-            <tr><td colspan="5" class="card-sub">Belum ada periode rencana untuk filter ini.</td></tr>
+            <tr><td colspan="3" class="table-empty-cell">Belum ada periode rencana untuk filter ini.</td></tr>
             {% endfor %}
           </tbody>
         </table>
