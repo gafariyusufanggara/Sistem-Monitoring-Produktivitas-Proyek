@@ -48,7 +48,15 @@
       </form>
 
       {% if not password_required %}
-      <div class="notice notice-warning" role="status">Mode development: kata sandi tidak diminta. Set <code>SMP_PHASE=production</code> di <code>.env</code> sebelum dipakai sungguhan.</div>
+      <div class="notice notice-warning login-dev-notice">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M10.3 4.8 2.6 18a1.8 1.8 0 0 0 1.6 2.7h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 4.8a2 2 0 0 0-3.4 0ZM12 9v4m0 3h.01"/>
+        </svg>
+        <div class="login-dev-copy">
+          <strong>Mode pengembangan</strong>
+          <p>Kata sandi tidak diperlukan untuk masuk. Sebelum digunakan di produksi, atur <code>SMP_PHASE=production</code> di <code>.env</code>.</p>
+        </div>
+      </div>
       {% endif %}
 
       <aside class="login-note" aria-label="Keamanan sesi">

@@ -13,6 +13,10 @@ body:has(#loginView:not(.hidden)) .skip-link{display:none}
 .login-form .input{min-height:2.75rem;background:var(--surface)}
 .login-form .btn{justify-content:center;min-height:2.75rem;text-align:center}
 .login-note{border-top:1px solid var(--outline-variant);padding-top:0.875rem;font-size:0.8125rem}
+.login-dev-notice.notice{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:var(--sp-sm);padding:var(--sp-sm) var(--sp-md);border-radius:var(--r-md)}
+.login-dev-notice>.icon{inline-size:1.125rem;block-size:1.125rem}
+.login-dev-copy{display:grid;gap:var(--sp-xs);overflow-wrap:anywhere}
+.login-dev-copy strong{font-weight:700}
 @media(max-width:700px){
   .login-card{grid-template-columns:minmax(0,1fr);max-width:32rem}
   .login-hero{gap:1rem}
